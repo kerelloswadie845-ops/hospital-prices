@@ -232,6 +232,19 @@ def delete_service(service_id):
     except Exception as e: conn.rollback(); return False, f"❌ خطأ: {e}"
     finally: cur.close(); conn.close()
 
+def update_service_category(service_id, new_category_id):
+    conn = get_db_connection(); cur = conn.cursor()
+    try:
+        cur.execute('UPDATE services SET category_id = %s WHERE id = %s', (new_category_id, service_id))
+        if cur.rowcount == 0:
+            conn.rollback(); return False, "❌ الخدمة غير موجودة في النظام"
+        conn.commit(); st.cache_data.clear(); return True, "✅ تم تعديل ملحق الخدمة بنجاح!"
+    except psycopg2.IntegrityError:
+        conn.rollback(); return False, "⚠️ يوجد خدمة أخرى بنفس الاسم في الملحق الجديد!"
+    except Exception as e:
+        conn.rollback(); return False, f"❌ خطأ: {e}"
+    finally: cur.close(); conn.close()
+
 def add_discount(company_id, category_id, discount_percent):
     conn = get_db_connection(); cur = conn.cursor()
     cur.execute('INSERT INTO discounts (company_id, category_id, discount_percent) VALUES (%s, %s, %s) ON CONFLICT (company_id, category_id) DO UPDATE SET discount_percent = EXCLUDED.discount_percent', (company_id, category_id, discount_percent))
@@ -848,6 +861,61 @@ elif st.session_state.is_admin and current_page == "🧪 إدارة الخدما
 
             if st.button("❌ إغلاق", key="close_companies"): st.session_state.show_companies_to_delete = False; st.rerun()
     else: st.info("📭 لا توجد خدمات مسجلة بعد")
+
+    # ==================== تعديل ملحق (تصنيف) خدمة ====================
+    st.markdown("---")
+    st.subheader("✏️ تعديل ملحق (تصنيف) خدمة")
+    st.caption("بيغيّر الملحق اللي الخدمة تابعة له مع الاحتفاظ بأسعارها. خلي بالك: الخصومات مرتبطة بالملحق، فهتتغير تلقائيًا على الخدمة بعد النقل.")
+
+    categories_edit_df = get_all_categories()
+    if categories_edit_df.empty:
+        st.info("📭 لا توجد ملاحق (تصنيفات) مسجلة.")
+    else:
+        conn = get_db_connection()
+        edit_services_df = pd.read_sql_query('''
+            SELECT s.id, c.name as category_name, s.name as service_name
+            FROM services s JOIN categories c ON c.id = s.category_id
+            ORDER BY c.name, s.name
+        ''', conn)
+        conn.close()
+
+        if edit_services_df.empty:
+            st.info("📭 لا توجد خدمات مسجلة بعد")
+        else:
+            edit_options = {f"{row['service_name']} ({row['category_name']})": row['id'] for _, row in edit_services_df.iterrows()}
+            selected_edit_display = st.selectbox("🔍 اختر الخدمة اللي عايز تعدّل ملحقها", list(edit_options.keys()), key="edit_category_service_select")
+            edit_service_id = edit_options[selected_edit_display]
+            edit_row = edit_services_df[edit_services_df['id'] == edit_service_id].iloc[0]
+
+            cat_name_to_id = {row['name']: int(row['id']) for _, row in categories_edit_df.iterrows()}
+            cat_names_list = list(cat_name_to_id.keys())
+            current_index = cat_names_list.index(edit_row['category_name']) if edit_row['category_name'] in cat_names_list else 0
+
+            col1, col2 = st.columns(2)
+            with col1:
+                st.text_input("📁 الملحق الحالي", value=edit_row['category_name'], disabled=True)
+            with col2:
+                new_category_name = st.selectbox("➡️ الملحق الجديد", cat_names_list, index=current_index, key=f"new_category_{edit_service_id}")
+
+            new_category_id = cat_name_to_id[new_category_name]
+            current_category_id = cat_name_to_id.get(edit_row['category_name'])
+
+            if new_category_id == current_category_id:
+                st.info("ℹ️ الخدمة موجودة بالفعل في نفس الملحق.")
+            else:
+                confirm_move = st.checkbox("✅ متأكد إنك عايز تنقل الخدمة للملحق الجديد؟", key=f"confirm_move_{edit_service_id}")
+                if st.button("💾 حفظ الملحق الجديد", type="primary", key=f"save_category_{edit_service_id}"):
+                    if not confirm_move:
+                        flash_warning("⚠️ لازم تأكد عملية النقل الأول")
+                        st.rerun()
+                    else:
+                        success, message = update_service_category(edit_service_id, new_category_id)
+                        if success:
+                            st.toast(f"✅ {edit_row['service_name']} انتقلت لملحق {new_category_name}", icon="🎉")
+                            flash_success(message)
+                        else:
+                            flash_error(message)
+                        st.rerun()
 
 
 # ==================== إدارة الخصومات ====================
