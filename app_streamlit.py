@@ -8,14 +8,19 @@ from difflib import SequenceMatcher
 
 
 # ==================== الاتصال بقاعدة البيانات (مع تجمع اتصالات مخصص) ====================
-@st.cache_resource
+_CONNECTION_POOL = None
+
 def get_connection_pool():
-    return psycopg2.pool.ThreadedConnectionPool(
-        minconn=2,
-        maxconn=20,
-        dsn=st.secrets["database"]["url"],
-        options='-c client_encoding=UTF8'
-    )
+    """تجمع اتصالات على مستوى العملية (بدل st.cache_resource عشان ما يأثرش على رسم الواجهة)."""
+    global _CONNECTION_POOL
+    if _CONNECTION_POOL is None:
+        _CONNECTION_POOL = psycopg2.pool.ThreadedConnectionPool(
+            minconn=2,
+            maxconn=20,
+            dsn=st.secrets["database"]["url"],
+            options='-c client_encoding=UTF8'
+        )
+    return _CONNECTION_POOL
 
 
 class _PooledConnection:
