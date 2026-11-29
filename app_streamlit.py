@@ -509,7 +509,7 @@ if current_page == "🔍 البحث عن سعر":
             if st.button("➕ إضافة الخدمة للفاتورة", type="primary", use_container_width=True):
                 result, error = search_price(company_name, service_name)
                 if error:
-                    flash_error(error); st.rerun()
+                    st.error(error)
                 else:
                     total_base = result['base_price'] * quantity
                     calculation = calculate_patient_share(total_base, patient_percent, result['discount_percent'])
@@ -526,7 +526,7 @@ if current_page == "🔍 البحث عن سعر":
                         'patient_share': calculation['patient_share'],
                         'company_share': calculation['company_final']
                     })
-                    flash_success("✅ تم إضافة الخدمة للفاتورة"); st.rerun()
+                    st.success("✅ تم إضافة الخدمة للفاتورة")
 
         if st.session_state.invoice_cart:
             st.markdown("---")
