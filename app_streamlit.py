@@ -1,19 +1,41 @@
 import streamlit as st
 import psycopg2
+import psycopg2.pool
 import pandas as pd
 import re
 import uuid
 from difflib import SequenceMatcher
 
 
-# ==================== الاتصال بقاعدة البيانات ====================
-def get_db_connection():
-    conn = psycopg2.connect(
-        st.secrets["database"]["url"],
+# ==================== الاتصال بقاعدة البيانات (مع تجمع اتصالات مخصص) ====================
+@st.cache_resource
+def get_connection_pool():
+    return psycopg2.pool.ThreadedConnectionPool(
+        minconn=2,
+        maxconn=20,
+        dsn=st.secrets["database"]["url"],
         options='-c client_encoding=UTF8'
     )
+
+
+class _PooledConnection:
+    """يُرجع الاتصال للتجمع بدل ما يتقفل، عشان كل الدوال القديمة تشتغل بدون تعديل."""
+    def __init__(self, pool, conn):
+        self._pool = pool
+        self._conn = conn
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def close(self):
+        self._pool.putconn(self._conn)
+
+
+def get_db_connection():
+    pool = get_connection_pool()
+    conn = pool.getconn()
     conn.set_client_encoding('UTF8')
-    return conn
+    return _PooledConnection(pool, conn)
 
 
 # ==================== نظام رسائل التأكيد (Flash Messages) ====================
@@ -251,16 +273,25 @@ def add_discount(company_id, category_id, discount_percent):
     conn.commit(); st.cache_data.clear(); cur.close(); conn.close()
     return True, "✅ تم حفظ الخصم بنجاح!"
 
+@st.cache_data(ttl=120, show_spinner=False)
 def search_price(company_name, service_name):
+    """استعلام واحد بدل اتنين + كاش للبحث المتكرر — أسرع في عرض النتيجة."""
     conn = get_db_connection(); cur = conn.cursor()
-    cur.execute('SELECT bp.price, c.id as company_id, s.category_id FROM base_prices bp JOIN companies c ON c.id = bp.company_id JOIN services s ON s.id = bp.service_id WHERE c.name = %s AND s.name = %s', (company_name, service_name))
+    cur.execute('''
+        SELECT bp.price, COALESCE(d.discount_percent, 0)
+        FROM base_prices bp
+        JOIN companies c ON c.id = bp.company_id
+        JOIN services s ON s.id = bp.service_id
+        LEFT JOIN discounts d ON d.company_id = bp.company_id AND d.category_id = s.category_id
+        WHERE c.name = %s AND s.name = %s
+    ''', (company_name, service_name))
     result = cur.fetchone()
-    if not result: cur.close(); conn.close(); return None, "❌ الخدمة غير موجودة لهذه الشركة"
-    base_price, company_id, category_id = result[0], result[1], result[2]
-    cur.execute('SELECT discount_percent FROM discounts WHERE company_id = %s AND category_id = %s', (company_id, category_id))
-    disc = cur.fetchone(); discount_percent = disc[0] if disc else 0
+    cur.close(); conn.close()
+    if not result:
+        return None, "❌ الخدمة غير موجودة لهذه الشركة"
+    base_price, discount_percent = float(result[0]), float(result[1])
     final_price = base_price * (1 - discount_percent / 100)
-    cur.close(); conn.close(); return {'base_price': base_price, 'discount_percent': discount_percent, 'final_price': round(final_price, 2)}, None
+    return {'base_price': base_price, 'discount_percent': discount_percent, 'final_price': round(final_price, 2)}, None
 
 def calculate_patient_share(base_price, patient_percent, discount_percent):
     patient_share = base_price * (patient_percent / 100)
