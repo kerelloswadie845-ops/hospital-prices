@@ -4,7 +4,10 @@ import psycopg2.pool
 import pandas as pd
 import re
 import uuid
+from datetime import datetime
 from difflib import SequenceMatcher
+
+from excel_export import build_invoice_excel
 
 
 # ==================== الاتصال بقاعدة البيانات (تجمع اتصالات على مستوى العملية) ====================
@@ -795,13 +798,26 @@ elif current_page == "🏥 القسم الداخلي":
 
     invoice.append(("الدمغة", stamp_fee))
 
-    invoice_data, total = [], 0
+    invoice_rows, total = [], 0
     for item, value in invoice:
-        invoice_data.append({"البيان": item, "اجمالي المبلغ": f"{value:,.2f}"})
+        invoice_rows.append((item, value))
         total += value
+
+    invoice_data = [{"البيان": item, "اجمالي المبلغ": f"{value:,.2f}"} for item, value in invoice_rows]
     invoice_data.append({"البيان": "الاجمالي", "اجمالي المبلغ": f"{total:,.2f}"})
 
     st.dataframe(pd.DataFrame(invoice_data), hide_index=True, use_container_width=True, height=(len(invoice_data) * 35) + 38)
+
+    excel_data = build_invoice_excel(invoice_rows, total)
+    file_stamp = datetime.now().strftime("%Y-%m-%dT%H-%M")
+    st.download_button(
+        "📥 تحميل Excel منسق",
+        data=excel_data,
+        file_name=f"{file_stamp}_export.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+        key="download_inpatient_invoice_excel",
+    )
     st.success(f"💎 **الإجمالي: {total:,.2f} ج.م**")
 
 
