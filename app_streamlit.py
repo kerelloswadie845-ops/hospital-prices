@@ -934,13 +934,11 @@ elif current_page == "🏥 فاتورة العنايات":
             st.markdown(f"**{title}:**")
             if cart_key not in st.session_state:
                 st.session_state[cart_key] = []
-            q = st.text_input("🔎 بحث", key=f"{key}_search")
-            tq = normalize_service_name(q)
-            filtered = [o for o in options if not tq or tq in normalize_service_name(o[1])]
-            if not filtered:
-                st.caption("لا توجد نتائج مطابقة.")
+            if not options:
+                st.caption("لا توجد خدمات مسعّرة.")
                 return
-            labels = {f"{o[1]} — {o[2]:,.0f} ج.م": o for o in filtered}
+            # اكتب داخل خانة البند نفسه والاختيارات بتتقل مع كل حرف
+            labels = {f"{o[1]} — {o[2]:,.0f} ج.م": o for o in options}
             c1, c2, c3 = st.columns([3, 1, 1])
             with c1:
                 chosen = st.selectbox("البند", list(labels), key=f"{key}_sel")
@@ -1036,7 +1034,6 @@ elif current_page == "🏥 فاتورة العنايات":
           <h2>مستشفى عبد الله عيسى التخصصي</h2>
           <div class="sub">فاتورة عناية — {care_choice}</div>
           <div class="meta">
-            <div><b>رقم المستشفى:</b> 11695</div>
             <div><b>عدد الأيام:</b> {days:g}</div>
             <div><b>الجهة المتعاقدة:</b> {company_name}</div>
           </div>
