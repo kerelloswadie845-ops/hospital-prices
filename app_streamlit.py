@@ -893,15 +893,9 @@ elif current_page == "🏥 فاتورة العنايات":
         care_data = next(d for d, _ in care_rows if d[1] == care_choice)
         care_id = care_data[0]
 
-        c1, c2, c3 = st.columns(3)
-        with c1: patient_name = st.text_input("👤 اسم المريض", key="careinv_patient")
-        with c2: file_no = st.text_input("📁 رقم الملف", key="careinv_file")
-        with c3: room_no = st.text_input("🛏️ رقم الغرفة", key="careinv_room")
-
-        c1, c2, c3 = st.columns(3)
+        c1, c2 = st.columns(2)
         with c1: invoice_no = st.text_input("🧾 رقم الفاتورة", key="careinv_no")
         with c2: invoice_date = st.text_input("📆 تاريخ الفاتورة", value=datetime.now().strftime("%Y-%m-%d"), key="careinv_date")
-        with c3: entry_date = st.text_input("📥 تاريخ الدخول", key="careinv_entry")
 
         st.markdown("**➕ بنود إضافية:**")
         c1, c2, c3 = st.columns(3)
@@ -969,10 +963,7 @@ elif current_page == "🏥 فاتورة العنايات":
             <div><b>رقم الفاتورة:</b> {invoice_no}</div>
             <div><b>تاريخ الفاتورة:</b> {invoice_date}</div>
             <div><b>رقم المستشفى:</b> 11695</div>
-            <div><b>اسم المريض:</b> {patient_name}</div>
-            <div><b>رقم الملف:</b> {file_no}</div>
-            <div><b>رقم الغرفة:</b> {room_no}</div>
-            <div><b>تاريخ الدخول:</b> {entry_date}</div>
+            <div><b>عدد الأيام:</b> {days:g}</div>
             <div><b>الجهة المتعاقدة:</b> {company_name}</div>
           </div>
           <table>
