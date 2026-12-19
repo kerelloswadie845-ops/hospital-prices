@@ -1106,28 +1106,6 @@ elif current_page == "🩺 مراجعة العنايات":
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
 
         st.markdown("---")
-        st.subheader("🧮 أثر الخصم على الفاتورة")
-        col1, col2 = st.columns(2)
-        with col1:
-            days = st.number_input("📅 عدد الأيام", min_value=0.5, value=1.0, step=0.5)
-        with col2:
-            use_discount = st.checkbox("تطبيق خصومات الشركة المسجلة", value=True)
-        discounts = get_all_company_discounts(company_id) if use_discount else {}
-        service_pct = get_company_service_percent(company_id)
-        calc_rows = []
-        for d, ov in review:
-            vals = ov if ov else (d[2], d[3], d[4])
-            keys = ('room_stay', 'supervision', 'nursing')
-            parts = [float(vals[i]) * days * (1 - discounts.get(keys[i], 0) / 100) for i in range(3)]
-            calc_rows.append({
-                "البند": d[1],
-                "بعد الخصم": f"{sum(parts):,.2f} ج.م",
-                f"بعد الخدمة ({service_pct:g}%)": f"{sum(parts) * (1 + service_pct / 100):,.2f} ج.م",
-                "تفاصيل": f"إقامة {parts[0]:,.0f} + إشراف {parts[1]:,.0f} + تمريض {parts[2]:,.0f}",
-            })
-        st.dataframe(pd.DataFrame(calc_rows), hide_index=True, use_container_width=True)
-
-        st.markdown("---")
         if st.session_state.is_admin:
             st.subheader("✏️ أسعار العنايات لكل شركة (بدون تصنيف)")
             with st.form(key=f"care_prices_form_{company_id}"):
