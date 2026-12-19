@@ -215,7 +215,7 @@ def update_company_service_percent(company_id, value):
 def get_priced_services(company_id, category_ids=None, keywords=None):
     """خدمات مسعّرة للشركة، مع فلترة اختيارية بالملاحق وبكلمات في الاسم."""
     conn = get_db_connection(); cur = conn.cursor()
-    sql = """SELECT s.id, s.name, bp.price FROM services s
+    sql = """SELECT s.id, s.name, bp.price, s.category_id FROM services s
              JOIN base_prices bp ON bp.service_id = s.id WHERE bp.company_id = %s"""
     params = [company_id]
     if category_ids:
@@ -224,7 +224,7 @@ def get_priced_services(company_id, category_ids=None, keywords=None):
     cur.execute(sql, params)
     rows = cur.fetchall()
     cur.close(); conn.close()
-    result = [(r[0], r[1], float(r[2])) for r in rows]
+    result = [(r[0], r[1], float(r[2]), int(r[3]) if r[3] is not None else None) for r in rows]
     if keywords:
         result = [r for r in result if any(k in normalize_service_name(r[1]) for k in keywords)]
     return result
@@ -943,17 +943,20 @@ elif current_page == "🏥 فاتورة العنايات":
             with c1:
                 chosen = st.selectbox("البند", list(labels), key=f"{key}_sel")
             with c2:
-                qty = st.number_input("الكمية", min_value=1, value=1, step=1, key=f"{key}_qty")
+                qty = st.number_input("العدد", min_value=1, value=1, step=1, key=f"{key}_qty")
             with c3:
                 st.write("")
                 if st.button("➕ إضافة", key=f"{key}_add"):
                     o = labels.get(chosen)
                     if o:
-                        st.session_state[cart_key].append({'id': o[0], 'name': o[1], 'price': o[2], 'qty': int(qty)})
+                        st.session_state[cart_key].append({
+                            'id': o[0], 'name': o[1], 'price': o[2], 'qty': int(qty),
+                            'cat': o[3] if len(o) > 3 else None
+                        })
             if st.session_state[cart_key]:
                 for i, item in enumerate(st.session_state[cart_key]):
                     cc1, cc2, cc3 = st.columns([3, 1, 1])
-                    with cc1: st.write(f"**{item['name']}** — {item['price']:,.0f} × {item['qty']}")
+                    with cc1: st.write(f"**{item['name']}** — {item['price']:,.0f} ج.م × العدد {item['qty']}")
                     with cc2: st.write(f"{item['price'] * item['qty']:,.2f} ج.م")
                     with cc3:
                         if st.button("🗑️", key=f"{key}_del_{i}"):
@@ -984,19 +987,48 @@ elif current_page == "🏥 فاتورة العنايات":
         ]
         fee_services = get_priced_services(company_id, [2], ['رسوم نقل جهاز', 'رسوم عمل الموجات'])
         fee_by_name = {s[1]: s[2] for s in fee_services}
+
+        # تجميع بنود الفاتورة: فحوص المعمل / فحوص الأشعة / الإجراءات
+        labs_total = 0.0
+        rad_total = 0.0
+        proc_total = 0.0
+        device_fee_total = 0.0
+        device_fee_note_parts = []
+
         for item in st.session_state.get('care_service_cart', []):
-            line_items.append((item['name'],
-                               f"[{item['qty']}*{item['price']:.2f} {item['name']}]",
-                               cd(item['price'] * item['qty'])))
             nm = normalize_service_name(item['name'])
+            cat = item.get('cat')
+            line_total = cd(item['price'] * item['qty'])
+
+            # تصنيف البند
+            is_lab = (cat == 10) or ('تحليل' in nm) or ('معمل' in nm)
+            is_rad = (cat == 6) or any(k in nm for k in ['اشعه', 'أشعه', 'سونار', 'دوبلر', 'ايكو', 'موجات صوتي', 'رنين', 'مقطعيه', 'مقطعية', 'x ray', 'xray'])
+            if is_lab:
+                labs_total += line_total
+            elif is_rad:
+                rad_total += line_total
+            else:
+                proc_total += line_total
+
+            # رسوم الجهاز تُضاف تلقائياً (وتظهر ضمن الإجمالي كرسوم جهاز)
             fee_name = None
             if 'دوبلر' in nm or 'سونار' in nm:
                 fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
             elif 'ايكو' in nm or 'موجات صوتي' in nm:
                 fee_name = "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم"
             if fee_name and fee_name in fee_by_name:
-                line_items.append((fee_name, f"[{item['qty']}*{fee_by_name[fee_name]:.2f} رسوم الجهاز]",
-                                   fee_by_name[fee_name] * item['qty']))
+                fee_amt = fee_by_name[fee_name] * item['qty']
+                device_fee_total += fee_amt
+                device_fee_note_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
+
+        if labs_total > 0:
+            line_items.append(("فحوص المعمل", "إجمالي التحاليل", labs_total))
+        if rad_total > 0:
+            line_items.append(("فحوص الأشعة", "إجمالي الأشعة/السونار/الدوبلر/الإيكو", rad_total))
+        if proc_total > 0:
+            line_items.append(("الإجراءات", "إجمالي الإجراءات والخدمات", proc_total))
+        if device_fee_total > 0:
+            line_items.append(("رسوم الجهاز", " + ".join(device_fee_note_parts), device_fee_total))
 
         if supplies > 0: line_items.append(("مستلزمات طبية", "", supplies))
 
@@ -1063,99 +1095,77 @@ elif current_page == "🩺 مراجعة العنايات":
     st.caption("مراجعة أسعار الإقامة والإشراف الطبي والتمريض مقارنة بلائحة 2026 والقيم الافتراضية. التعديل بيأثر مباشرة على فواتير القسم الداخلي.")
 
     companies_df = get_all_companies()
-    view_mode = st.radio("👀 طريقة العرض", ["شركة واحدة", "كل الشركات"], horizontal=True)
+    selected_company_name = st.selectbox("🏢 الشركة", companies_df['name'].tolist())
+    company_id = int(companies_df[companies_df['name'] == selected_company_name]['id'].values[0])
+    review = get_inpatient_review(company_id)
 
-    if view_mode == "كل الشركات":
-        rows = []
-        for _, r in companies_df.iterrows():
-            for d, ov in get_inpatient_review(int(r['id'])):
-                vals = ov if ov else (d[2], d[3], d[4])
-                ref = INPATIENT_REFERENCE[d[0]]
-                match = all(abs(float(vals[i]) - ref[i]) < 0.005 for i in range(3))
-                rows.append({
-                    "الشركة": r['name'],
-                    "البند": d[1],
-                    "الإقامة": float(vals[0]),
-                    "الإشراف": float(vals[1]),
-                    "التمريض": float(vals[2]),
-                    "المصدر": "خاص بالشركة" if ov else "افتراضي",
-                    "مطابق للائحة": "✅" if match else "⚠️",
-                })
-        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
-        st.caption("⚠️ = فرق عن المرجع: المركزة 6,000 / 850 / 700 — المتوسطة 4,000 / 650 / 600")
+    st.subheader(f"🏢 {selected_company_name}")
+    rows = []
+    for d, ov in review:
+        vals = ov if ov else (d[2], d[3], d[4])
+        ref = INPATIENT_REFERENCE[d[0]]
+        rows.append({
+            "البند": d[1],
+            "الإقامة": float(vals[0]),
+            "الإشراف": float(vals[1]),
+            "التمريض": float(vals[2]),
+            "المرجع (2026)": f"{ref[0]:,.0f} / {ref[1]:,.0f} / {ref[2]:,.0f}",
+            "الحالة": "✅ مطابق" if all(abs(float(vals[i]) - ref[i]) < 0.005 for i in range(3)) else "⚠️ مختلف",
+            "المصدر": "خاص بالشركة" if ov else "افتراضي",
+        })
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
 
-    else:
-        selected_company_name = st.selectbox("🏢 الشركة", companies_df['name'].tolist())
-        company_id = int(companies_df[companies_df['name'] == selected_company_name]['id'].values[0])
-        review = get_inpatient_review(company_id)
-
-        st.subheader(f"🏢 {selected_company_name}")
-        rows = []
-        for d, ov in review:
-            vals = ov if ov else (d[2], d[3], d[4])
-            ref = INPATIENT_REFERENCE[d[0]]
-            rows.append({
-                "البند": d[1],
-                "الإقامة": float(vals[0]),
-                "الإشراف": float(vals[1]),
-                "التمريض": float(vals[2]),
-                "المرجع (2026)": f"{ref[0]:,.0f} / {ref[1]:,.0f} / {ref[2]:,.0f}",
-                "الحالة": "✅ مطابق" if all(abs(float(vals[i]) - ref[i]) < 0.005 for i in range(3)) else "⚠️ مختلف",
-                "المصدر": "خاص بالشركة" if ov else "افتراضي",
-            })
-        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
-
-        st.markdown("---")
-        if st.session_state.is_admin:
-            st.subheader("✏️ أسعار العنايات لكل شركة (بدون تصنيف)")
-            with st.form(key=f"care_prices_form_{company_id}"):
-                care_values = {}
-                for d, ov in review:
-                    iid, item_name = d[0], d[1]
-                    current = ov if ov else (d[2], d[3], d[4])
-                    ref = INPATIENT_REFERENCE[iid]
-                    st.markdown(f"### 🩺 {item_name}")
-                    st.caption(f"المرجع (لائحة 2026): {ref[0]:,.0f} / {ref[1]:,.0f} / {ref[2]:,.0f}")
-                    c1, c2, c3 = st.columns(3)
-                    with c1:
-                        room = st.number_input("سعر الإقامة/يوم", min_value=0.0, value=float(current[0]), step=50.0, format="%.2f", key=f"care_room_{company_id}_{iid}")
-                    with c2:
-                        sup = st.number_input("الإشراف الطبي/يوم", min_value=0.0, value=float(current[1]), step=10.0, format="%.2f", key=f"care_sup_{company_id}_{iid}")
-                    with c3:
-                        nur = st.number_input("التمريض المركّز/يوم", min_value=0.0, value=float(current[2]), step=10.0, format="%.2f", key=f"care_nur_{company_id}_{iid}")
-                    care_values[iid] = (room, sup, nur)
-                    st.markdown("---")
-
-                st.markdown("### 📊 نسبة الخدمة لهذه الشركة")
-                c1, c2 = st.columns([2, 1])
+    st.markdown("---")
+    if st.session_state.is_admin:
+        st.subheader("✏️ أسعار العنايات لكل شركة (بدون تصنيف)")
+        with st.form(key=f"care_prices_form_{company_id}"):
+            care_values = {}
+            for d, ov in review:
+                iid, item_name = d[0], d[1]
+                current = ov if ov else (d[2], d[3], d[4])
+                ref = INPATIENT_REFERENCE[iid]
+                st.markdown(f"### 🩺 {item_name}")
+                st.caption(f"المرجع (لائحة 2026): {ref[0]:,.0f} / {ref[1]:,.0f} / {ref[2]:,.0f}")
+                c1, c2, c3 = st.columns(3)
                 with c1:
-                    st.caption(f"الافتراضي العام: {get_inpatient_setting('service_percent'):.2f}%")
+                    room = st.number_input("سعر الإقامة/يوم", min_value=0.0, value=float(current[0]), step=50.0, format="%.2f", key=f"care_room_{company_id}_{iid}")
                 with c2:
-                    service_pct = st.number_input("النسبة (%)", min_value=0.0, max_value=100.0,
-                                                  value=float(get_company_service_percent(company_id)),
-                                                  step=0.5, format="%.2f",
-                                                  key=f"care_service_{company_id}", label_visibility="collapsed")
-                st.markdown("### 🏷️ خصم بنود العناية (ماعدا الأدوية والمستلزمات)")
-                care_disc = st.number_input("نسبة الخصم (%)", min_value=0.0, max_value=100.0,
-                                           value=float(get_all_company_discounts(company_id).get('care_services', 0)),
-                                           step=0.5, format="%.2f",
-                                           key=f"care_discount_{company_id}", label_visibility="collapsed")
-                submit_care = st.form_submit_button(f"💾 حفظ أسعار العنايات لشركة {selected_company_name}", type="primary", use_container_width=True)
+                    sup = st.number_input("الإشراف الطبي/يوم", min_value=0.0, value=float(current[1]), step=10.0, format="%.2f", key=f"care_sup_{company_id}_{iid}")
+                with c3:
+                    nur = st.number_input("التمريض المركّز/يوم", min_value=0.0, value=float(current[2]), step=10.0, format="%.2f", key=f"care_nur_{company_id}_{iid}")
+                care_values[iid] = (room, sup, nur)
+                st.markdown("---")
 
-            if submit_care:
-                saved = 0
-                for iid, (rp, ms, nc) in care_values.items():
-                    if update_company_inpatient_price(company_id, iid, rp, ms, nc)[0]:
-                        saved += 1
-                ok, msg = update_company_service_percent(company_id, service_pct)
-                update_company_item_discount(company_id, 'care_services', care_disc)
-                if ok:
-                    st.success(f"✅ تم حفظ {saved} بند عناية + خدمة {service_pct:.2f}% + خصم بنود {care_disc:.2f}% لشركة {selected_company_name}")
-                    st.rerun()
-                else:
-                    st.error(msg)
-        else:
-            st.info("🔑 وضع العرض فقط. سجّل دخول من «⚙️ إدارة المحتوى» لتعديل الأسعار.")
+            st.markdown("### 📊 نسبة الخدمة لهذه الشركة")
+            c1, c2 = st.columns([2, 1])
+            with c1:
+                st.caption(f"الافتراضي العام: {get_inpatient_setting('service_percent'):.2f}%")
+            with c2:
+                service_pct = st.number_input("النسبة (%)", min_value=0.0, max_value=100.0,
+                                              value=float(get_company_service_percent(company_id)),
+                                              step=0.5, format="%.2f",
+                                              key=f"care_service_{company_id}", label_visibility="collapsed")
+            st.markdown("### 🏷️ خصم بنود العناية (ماعدا الأدوية والمستلزمات)")
+            care_disc = st.number_input("نسبة الخصم (%)", min_value=0.0, max_value=100.0,
+                                       value=float(get_all_company_discounts(company_id).get('care_services', 0)),
+                                       step=0.5, format="%.2f",
+                                       key=f"care_discount_{company_id}", label_visibility="collapsed")
+            submit_care = st.form_submit_button(f"💾 حفظ أسعار العنايات لشركة {selected_company_name}", type="primary", use_container_width=True)
+
+        if submit_care:
+            saved = 0
+            for iid, (rp, ms, nc) in care_values.items():
+                if update_company_inpatient_price(company_id, iid, rp, ms, nc)[0]:
+                    saved += 1
+            ok, msg = update_company_service_percent(company_id, service_pct)
+            update_company_item_discount(company_id, 'care_services', care_disc)
+            if ok:
+                st.success(f"✅ تم حفظ {saved} بند عناية + خدمة {service_pct:.2f}% + خصم بنود {care_disc:.2f}% لشركة {selected_company_name}")
+                st.rerun()
+            else:
+                st.error(msg)
+    else:
+        st.info("🔑 وضع العرض فقط. سجّل دخول من «⚙️ إدارة المحتوى» لتعديل الأسعار.")
 
 
 # ==================== إدارة الشركات ====================
