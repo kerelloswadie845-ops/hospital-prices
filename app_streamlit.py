@@ -212,6 +212,25 @@ def update_company_service_percent(company_id, value):
 
 
 @st.cache_data(ttl=60)
+def get_priced_services(company_id, category_ids=None, keywords=None):
+    """خدمات مسعّرة للشركة، مع فلترة اختيارية بالملاحق وبكلمات في الاسم."""
+    conn = get_db_connection(); cur = conn.cursor()
+    sql = """SELECT s.id, s.name, bp.price FROM services s
+             JOIN base_prices bp ON bp.service_id = s.id WHERE bp.company_id = %s"""
+    params = [company_id]
+    if category_ids:
+        sql += " AND s.category_id IN (" + ",".join(["%s"] * len(category_ids)) + ")"
+        params += list(category_ids)
+    cur.execute(sql, params)
+    rows = cur.fetchall()
+    cur.close(); conn.close()
+    result = [(r[0], r[1], float(r[2])) for r in rows]
+    if keywords:
+        result = [r for r in result if any(k in normalize_service_name(r[1]) for k in keywords)]
+    return result
+
+
+@st.cache_data(ttl=60)
 def get_care_services_for_company(company_id):
     """خدمات العناية المسعّرة للشركة (ملاحق الرعاية والطوارئ)."""
     conn = get_db_connection(); cur = conn.cursor()
@@ -221,7 +240,7 @@ def get_care_services_for_company(company_id):
                    ORDER BY s.name''', (company_id,))
     rows = cur.fetchall()
     cur.close(); conn.close()
-    return [(r[0], r[1], float(r[2])) for r in rows]
+    return [(r[0], r[1], float(r[2])) for r in rows if 'رسوم' not in normalize_service_name(r[1])]
 
 
 @st.cache_data(ttl=60)
@@ -906,77 +925,105 @@ elif current_page == "🏥 فاتورة العنايات":
         care_data = next(d for d, _ in care_rows if d[1] == care_choice)
         care_id = care_data[0]
 
+        st.markdown("**🚶 مرور / استدعاء الأطباء:**")
+        visit_options = get_priced_services(company_id, [2], ['مرور', 'استدعاء'])
+        visit_labels = {f"{v[1]} — {v[2]:,.0f} ج.م": v for v in visit_options}
+        c1, c2 = st.columns([3, 1])
+        with c1:
+            chosen_visit = st.selectbox("نوع المرور / الاستدعاء", list(visit_labels.keys()), key="careinv_visit")
+        with c2:
+            visits_count = st.number_input("العدد", min_value=0, value=0, step=1, key="careinv_visits")
+        visit_service = visit_labels[chosen_visit] if visit_labels else None
+
+        st.markdown("**📦 مستلزمات وأدوية:**")
         c1, c2 = st.columns(2)
-        with c1: invoice_no = st.text_input("🧾 رقم الفاتورة", key="careinv_no")
-        with c2: invoice_date = st.text_input("📆 تاريخ الفاتورة", value=datetime.now().strftime("%Y-%m-%d"), key="careinv_date")
+        with c1: supplies = st.number_input("📦 مستلزمات طبية", min_value=0.0, value=0.0, step=10.0, key="careinv_supplies")
+        with c2: meds = st.number_input("💊 الأدوية", min_value=0.0, value=0.0, step=10.0, key="careinv_meds")
 
-        st.markdown("**➕ بنود إضافية:**")
-        c1, c2, c3 = st.columns(3)
-        with c1: visits_count = st.number_input("عدد مرور الأطباء", min_value=0, value=0, step=1, key="careinv_visits")
-        with c2: visit_price = st.number_input("سعر المرور", min_value=0.0, value=float(get_consultation_price(company_id)), step=50.0, key="careinv_visitprice")
-        with c3: labs = st.number_input("🧪 فحوص المعمل", min_value=0.0, value=0.0, step=10.0, key="careinv_labs")
-        c1, c2, c3 = st.columns(3)
-        with c1: ultra = st.number_input("📡 جهاز السونار / الدوبلر", min_value=0.0, value=0.0, step=10.0, key="careinv_ultra")
-        with c2: supplies = st.number_input("📦 مستلزمات طبية", min_value=0.0, value=0.0, step=10.0, key="careinv_supplies")
-        with c3: procedures = st.number_input("🔧 الإجراءات", min_value=0.0, value=0.0, step=10.0, key="careinv_proc")
-        meds = st.number_input("💊 الأدوية", min_value=0.0, value=0.0, step=10.0, key="careinv_meds")
-
-        st.markdown("---")
-        st.markdown("**🔍 خدمات العناية (ابحث واختر البنود):**")
-        if 'care_service_cart' not in st.session_state:
-            st.session_state.care_service_cart = []
-        care_services = get_care_services_for_company(company_id)
-        search_term = st.text_input("🔎 بحث باسم الخدمة", key="careinv_search")
-        term = normalize_service_name(search_term)
-        filtered_services = [s for s in care_services if not term or term in normalize_service_name(s[1])]
-        if filtered_services:
-            service_labels = {f"{s[1]} — {s[2]:,.0f} ج.م": s for s in filtered_services}
+        def render_item_picker(title, key, options, cart_key):
+            st.markdown(f"**{title}:**")
+            if cart_key not in st.session_state:
+                st.session_state[cart_key] = []
+            q = st.text_input("🔎 بحث", key=f"{key}_search")
+            tq = normalize_service_name(q)
+            filtered = [o for o in options if not tq or tq in normalize_service_name(o[1])]
+            if not filtered:
+                st.caption("لا توجد نتائج مطابقة.")
+                return
+            labels = {f"{o[1]} — {o[2]:,.0f} ج.م": o for o in filtered}
             c1, c2, c3 = st.columns([3, 1, 1])
             with c1:
-                chosen_label = st.selectbox("🩺 الخدمة", list(service_labels.keys()), key="careinv_service")
+                chosen = st.selectbox("البند", list(labels), key=f"{key}_sel")
             with c2:
-                service_qty = st.number_input("الكمية", min_value=1, value=1, step=1, key="careinv_sqty")
+                qty = st.number_input("الكمية", min_value=1, value=1, step=1, key=f"{key}_qty")
             with c3:
                 st.write("")
-                if st.button("➕ إضافة", key="careinv_add_item"):
-                    svc = service_labels[chosen_label]
-                    st.session_state.care_service_cart.append({
-                        'id': svc[0], 'name': svc[1], 'price': svc[2], 'qty': int(service_qty)
-                    })
-            if st.session_state.care_service_cart:
-                st.markdown("**الخدمات المضافة:**")
-                for i, item in enumerate(st.session_state.care_service_cart):
-                    c1, c2, c3 = st.columns([3, 1, 1])
-                    with c1: st.write(f"**{item['name']}** — {item['price']:,.0f} × {item['qty']}")
-                    with c2: st.write(f"{item['price'] * item['qty']:,.2f} ج.م")
-                    with c3:
-                        if st.button("🗑️", key=f"careinv_del_{i}"):
-                            st.session_state.care_service_cart.pop(i)
-                if st.button("🧹 مسح الكل", key="careinv_clear"):
-                    st.session_state.care_service_cart = []
-        else:
-            st.caption("لا توجد خدمات مطابقة للبحث.")
+                if st.button("➕ إضافة", key=f"{key}_add"):
+                    o = labels[chosen]
+                    st.session_state[cart_key].append({'id': o[0], 'name': o[1], 'price': o[2], 'qty': int(qty)})
+            if st.session_state[cart_key]:
+                for i, item in enumerate(st.session_state[cart_key]):
+                    cc1, cc2, cc3 = st.columns([3, 1, 1])
+                    with cc1: st.write(f"**{item['name']}** — {item['price']:,.0f} × {item['qty']}")
+                    with cc2: st.write(f"{item['price'] * item['qty']:,.2f} ج.م")
+                    with cc3:
+                        if st.button("🗑️", key=f"{key}_del_{i}"):
+                            st.session_state[cart_key].pop(i)
+                if st.button("🧹 مسح الكل", key=f"{key}_clear"):
+                    st.session_state[cart_key] = []
+
+        st.markdown("---")
+        care_services = get_care_services_for_company(company_id)
+        render_item_picker("🔧 الإجراءات / خدمات العناية", "careinv_care", care_services, "care_service_cart")
+
+        st.markdown("---")
+        lab_services = get_priced_services(company_id, [10])
+        render_item_picker("🧪 فحوص المعمل", "careinv_lab", lab_services, "care_lab_cart")
+
+        st.markdown("---")
+        imaging_services = get_priced_services(company_id, [6, 2], ['دوبلر', 'سونار', 'ايكو', 'موجات صوتي'])
+        render_item_picker("📡 سونار / دوبلر / ايكو", "careinv_img", imaging_services, "care_img_cart")
 
         prices = get_company_inpatient_price(company_id, care_id)
         discounts = get_all_company_discounts(company_id)
         room = prices[0] * days * (1 - discounts.get('room_stay', 0) / 100)
         sup = prices[1] * days * (1 - discounts.get('supervision', 0) / 100)
         nur = prices[2] * days * (1 - discounts.get('nursing', 0) / 100)
-        doc = visits_count * visit_price
+
+        # خصم بنود العناية (ماعدا الأدوية والمستلزمات) — بيحدد لكل شركة
+        care_discount = discounts.get('care_services', 0)
+        def cd(v):
+            return v * (1 - care_discount / 100)
 
         line_items = [
             ("الإقامة", f"[{days:.2f}*{prices[0]:.2f} {care_choice}]", room),
             ("إشراف طبي ورعاية", f"[{days:.2f}*{prices[1]:.2f} {care_choice}]", sup),
             ("رعاية تمريضية", f"[{days:.2f}*{prices[2]:.2f} {care_choice}]", nur),
         ]
-        if doc > 0: line_items.append(("مرور الاطباء", f"[{visits_count}*{visit_price:.2f} استدعاء استشاري زائر]", doc))
-        if labs > 0: line_items.append(("فحوص المعمل", "", labs))
-        if ultra > 0: line_items.append(("جهاز السونار / الدوبلر", "", ultra))
+        if visit_service and visits_count > 0:
+            line_items.append((visit_service[1],
+                               f"[{visits_count}*{visit_service[2]:.2f} {visit_service[1]}]",
+                               cd(visit_service[2] * visits_count)))
+
+        fee_services = get_priced_services(company_id, [2], ['رسوم نقل جهاز', 'رسوم عمل الموجات'])
+        fee_by_name = {s[1]: s[2] for s in fee_services}
+        for cart_key in ('care_lab_cart', 'care_img_cart', 'care_service_cart'):
+            for item in st.session_state.get(cart_key, []):
+                line_items.append((item['name'],
+                                   f"[{item['qty']}*{item['price']:.2f} {item['name']}]",
+                                   cd(item['price'] * item['qty'])))
+                if cart_key == 'care_img_cart':
+                    nm = normalize_service_name(item['name'])
+                    fee_name = None
+                    if 'دوبلر' in nm or 'سونار' in nm:
+                        fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
+                    elif 'ايكو' in nm or 'موجات صوتي' in nm:
+                        fee_name = "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم"
+                    if fee_name and fee_name in fee_by_name:
+                        line_items.append((fee_name, f"[{item['qty']}*{fee_by_name[fee_name]:.2f} رسوم الجهاز]",
+                                           fee_by_name[fee_name] * item['qty']))
+
         if supplies > 0: line_items.append(("مستلزمات طبية", "", supplies))
-        if procedures > 0: line_items.append(("الإجراءات", "", procedures))
-        for item in st.session_state.care_service_cart:
-            line_items.append((item['name'], f"[{item['qty']}*{item['price']:.2f} {item['name']}]",
-                               item['price'] * item['qty']))
 
         subtotal = sum(x[2] for x in line_items)
         service_pct = get_company_service_percent(company_id)
@@ -1012,8 +1059,6 @@ elif current_page == "🏥 فاتورة العنايات":
           <h2>مستشفى عبد الله عيسى التخصصي</h2>
           <div class="sub">فاتورة عناية — {care_choice}</div>
           <div class="meta">
-            <div><b>رقم الفاتورة:</b> {invoice_no}</div>
-            <div><b>تاريخ الفاتورة:</b> {invoice_date}</div>
             <div><b>رقم المستشفى:</b> 11695</div>
             <div><b>عدد الأيام:</b> {days:g}</div>
             <div><b>الجهة المتعاقدة:</b> {company_name}</div>
@@ -1033,7 +1078,7 @@ elif current_page == "🏥 فاتورة العنايات":
         """
         st.markdown(invoice_html, unsafe_allow_html=True)
         st.download_button("⬇️ تنزيل الفاتورة HTML", data=invoice_html.encode("utf-8"),
-                           file_name=f"care_invoice_{invoice_no or 'invoice'}.html",
+                           file_name="care_invoice.html",
                            mime="text/html", key="careinv_download")
         st.success(f"💎 **الإجمالي المستحق: {grand:,.2f} ج.م**")
 
@@ -1138,6 +1183,11 @@ elif current_page == "🩺 مراجعة العنايات":
                                                   value=float(get_company_service_percent(company_id)),
                                                   step=0.5, format="%.2f",
                                                   key=f"care_service_{company_id}", label_visibility="collapsed")
+                st.markdown("### 🏷️ خصم بنود العناية (ماعدا الأدوية والمستلزمات)")
+                care_disc = st.number_input("نسبة الخصم (%)", min_value=0.0, max_value=100.0,
+                                           value=float(get_all_company_discounts(company_id).get('care_services', 0)),
+                                           step=0.5, format="%.2f",
+                                           key=f"care_discount_{company_id}", label_visibility="collapsed")
                 submit_care = st.form_submit_button(f"💾 حفظ أسعار العنايات لشركة {selected_company_name}", type="primary", use_container_width=True)
 
             if submit_care:
@@ -1146,8 +1196,9 @@ elif current_page == "🩺 مراجعة العنايات":
                     if update_company_inpatient_price(company_id, iid, rp, ms, nc)[0]:
                         saved += 1
                 ok, msg = update_company_service_percent(company_id, service_pct)
+                update_company_item_discount(company_id, 'care_services', care_disc)
                 if ok:
-                    st.success(f"✅ تم حفظ {saved} بند عناية + نسبة الخدمة {service_pct:.2f}% لشركة {selected_company_name}")
+                    st.success(f"✅ تم حفظ {saved} بند عناية + خدمة {service_pct:.2f}% + خصم بنود {care_disc:.2f}% لشركة {selected_company_name}")
                     st.rerun()
                 else:
                     st.error(msg)
