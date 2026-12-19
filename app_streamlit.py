@@ -212,6 +212,19 @@ def update_company_service_percent(company_id, value):
 
 
 @st.cache_data(ttl=60)
+def get_care_services_for_company(company_id):
+    """خدمات العناية المسعّرة للشركة (ملاحق الرعاية والطوارئ)."""
+    conn = get_db_connection(); cur = conn.cursor()
+    cur.execute('''SELECT s.id, s.name, bp.price FROM services s
+                   JOIN base_prices bp ON bp.service_id = s.id
+                   WHERE bp.company_id = %s AND s.category_id IN (2, 3)
+                   ORDER BY s.name''', (company_id,))
+    rows = cur.fetchall()
+    cur.close(); conn.close()
+    return [(r[0], r[1], float(r[2])) for r in rows]
+
+
+@st.cache_data(ttl=60)
 def get_inpatient_review(company_id):
     """بيانات العناية المركزة/المتوسطة: الافتراضي + سعر الشركة إن موجود."""
     conn = get_db_connection(); cur = conn.cursor()
@@ -908,6 +921,42 @@ elif current_page == "🏥 فاتورة العنايات":
         with c3: procedures = st.number_input("🔧 الإجراءات", min_value=0.0, value=0.0, step=10.0, key="careinv_proc")
         meds = st.number_input("💊 الأدوية", min_value=0.0, value=0.0, step=10.0, key="careinv_meds")
 
+        st.markdown("---")
+        st.markdown("**🔍 خدمات العناية (ابحث واختر البنود):**")
+        if 'care_service_cart' not in st.session_state:
+            st.session_state.care_service_cart = []
+        care_services = get_care_services_for_company(company_id)
+        search_term = st.text_input("🔎 بحث باسم الخدمة", key="careinv_search")
+        term = normalize_service_name(search_term)
+        filtered_services = [s for s in care_services if not term or term in normalize_service_name(s[1])]
+        if filtered_services:
+            service_labels = {f"{s[1]} — {s[2]:,.0f} ج.م": s for s in filtered_services}
+            c1, c2, c3 = st.columns([3, 1, 1])
+            with c1:
+                chosen_label = st.selectbox("🩺 الخدمة", list(service_labels.keys()), key="careinv_service")
+            with c2:
+                service_qty = st.number_input("الكمية", min_value=1, value=1, step=1, key="careinv_sqty")
+            with c3:
+                st.write("")
+                if st.button("➕ إضافة", key="careinv_add_item"):
+                    svc = service_labels[chosen_label]
+                    st.session_state.care_service_cart.append({
+                        'id': svc[0], 'name': svc[1], 'price': svc[2], 'qty': int(service_qty)
+                    })
+            if st.session_state.care_service_cart:
+                st.markdown("**الخدمات المضافة:**")
+                for i, item in enumerate(st.session_state.care_service_cart):
+                    c1, c2, c3 = st.columns([3, 1, 1])
+                    with c1: st.write(f"**{item['name']}** — {item['price']:,.0f} × {item['qty']}")
+                    with c2: st.write(f"{item['price'] * item['qty']:,.2f} ج.م")
+                    with c3:
+                        if st.button("🗑️", key=f"careinv_del_{i}"):
+                            st.session_state.care_service_cart.pop(i)
+                if st.button("🧹 مسح الكل", key="careinv_clear"):
+                    st.session_state.care_service_cart = []
+        else:
+            st.caption("لا توجد خدمات مطابقة للبحث.")
+
         prices = get_company_inpatient_price(company_id, care_id)
         discounts = get_all_company_discounts(company_id)
         room = prices[0] * days * (1 - discounts.get('room_stay', 0) / 100)
@@ -925,6 +974,9 @@ elif current_page == "🏥 فاتورة العنايات":
         if ultra > 0: line_items.append(("جهاز السونار / الدوبلر", "", ultra))
         if supplies > 0: line_items.append(("مستلزمات طبية", "", supplies))
         if procedures > 0: line_items.append(("الإجراءات", "", procedures))
+        for item in st.session_state.care_service_cart:
+            line_items.append((item['name'], f"[{item['qty']}*{item['price']:.2f} {item['name']}]",
+                               item['price'] * item['qty']))
 
         subtotal = sum(x[2] for x in line_items)
         service_pct = get_company_service_percent(company_id)
