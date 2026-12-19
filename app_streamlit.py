@@ -183,6 +183,29 @@ def get_all_company_discounts(company_id):
     results = cur.fetchall(); cur.close(); conn.close(); return {row[0]: row[1] for row in results}
 
 
+@st.cache_data(ttl=60)
+def get_inpatient_review(company_id):
+    """بيانات العناية المركزة/المتوسطة: الافتراضي + سعر الشركة إن موجود."""
+    conn = get_db_connection(); cur = conn.cursor()
+    cur.execute('''SELECT id, room_type, room_price, medical_supervision, nursing_care, companion_price
+                   FROM inpatient_services WHERE id IN (6, 7) ORDER BY id''')
+    defaults = cur.fetchall()
+    override = {}
+    if company_id:
+        cur.execute('''SELECT inpatient_id, room_price, medical_supervision, nursing_care
+                       FROM company_inpatient_prices WHERE company_id = %s AND inpatient_id IN (6, 7)''', (company_id,))
+        override = {r[0]: tuple(r[1:]) for r in cur.fetchall()}
+    cur.close(); conn.close()
+    return [(d, override.get(d[0])) for d in defaults]
+
+
+# القيم المرجعية من لائحة 2026 (سعر الإقامة، الإشراف الطبي، التمريض المركّز)
+INPATIENT_REFERENCE = {
+    6: (6000.0, 850.0, 700.0),   # العناية المركزة
+    7: (4000.0, 650.0, 600.0),   # العناية المتوسطة
+}
+
+
 # ==================== دوال التحديث والحفظ ====================
 def update_company_inpatient_price(company_id, inpatient_id, room_price, medical_supervision, nursing_care):
     conn = get_db_connection(); cur = conn.cursor()
@@ -377,7 +400,7 @@ st.markdown("---")
 
 # ==================== القائمة الجانبية ====================
 st.sidebar.title("🏥 القائمة")
-public_menu = st.sidebar.radio("📋 اختر العملية", ["🔍 البحث عن سعر", "🏥 القسم الداخلي"])
+public_menu = st.sidebar.radio("📋 اختر العملية", ["🔍 البحث عن سعر", "🏥 القسم الداخلي", "🩺 مراجعة العنايات"])
 st.sidebar.markdown("---")
 
 if st.sidebar.button("⚙️ إدارة المحتوى"):
@@ -819,6 +842,101 @@ elif current_page == "🏥 القسم الداخلي":
         key="download_inpatient_invoice_excel",
     )
     st.success(f"💎 **الإجمالي: {total:,.2f} ج.م**")
+
+
+# ==================== مراجعة العناية المركزة والمتوسطة ====================
+elif current_page == "🩺 مراجعة العنايات":
+    st.header("🩺 مراجعة العناية المركزة والمتوسطة")
+    st.caption("مراجعة أسعار الإقامة والإشراف الطبي والتمريض مقارنة بلائحة 2026 والقيم الافتراضية. التعديل بيأثر مباشرة على فواتير القسم الداخلي.")
+
+    companies_df = get_all_companies()
+    view_mode = st.radio("👀 طريقة العرض", ["شركة واحدة", "كل الشركات"], horizontal=True)
+
+    if view_mode == "كل الشركات":
+        rows = []
+        for _, r in companies_df.iterrows():
+            for d, ov in get_inpatient_review(int(r['id'])):
+                vals = ov if ov else (d[2], d[3], d[4])
+                ref = INPATIENT_REFERENCE[d[0]]
+                match = all(abs(float(vals[i]) - ref[i]) < 0.005 for i in range(3))
+                rows.append({
+                    "الشركة": r['name'],
+                    "البند": d[1],
+                    "الإقامة": float(vals[0]),
+                    "الإشراف": float(vals[1]),
+                    "التمريض": float(vals[2]),
+                    "المصدر": "خاص بالشركة" if ov else "افتراضي",
+                    "مطابق للائحة": "✅" if match else "⚠️",
+                })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        st.caption("⚠️ = فرق عن المرجع: المركزة 6,000 / 850 / 700 — المتوسطة 4,000 / 650 / 600")
+
+    else:
+        selected_company_name = st.selectbox("🏢 الشركة", companies_df['name'].tolist())
+        company_id = int(companies_df[companies_df['name'] == selected_company_name]['id'].values[0])
+        review = get_inpatient_review(company_id)
+
+        st.subheader(f"🏢 {selected_company_name}")
+        rows = []
+        for d, ov in review:
+            vals = ov if ov else (d[2], d[3], d[4])
+            ref = INPATIENT_REFERENCE[d[0]]
+            rows.append({
+                "البند": d[1],
+                "الإقامة": float(vals[0]),
+                "الإشراف": float(vals[1]),
+                "التمريض": float(vals[2]),
+                "المرجع (2026)": f"{ref[0]:,.0f} / {ref[1]:,.0f} / {ref[2]:,.0f}",
+                "الحالة": "✅ مطابق" if all(abs(float(vals[i]) - ref[i]) < 0.005 for i in range(3)) else "⚠️ مختلف",
+                "المصدر": "خاص بالشركة" if ov else "افتراضي",
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+
+        st.markdown("---")
+        st.subheader("🧮 أثر الخصم على الفاتورة")
+        col1, col2 = st.columns(2)
+        with col1:
+            days = st.number_input("📅 عدد الأيام", min_value=0.5, value=1.0, step=0.5)
+        with col2:
+            use_discount = st.checkbox("تطبيق خصومات الشركة المسجلة", value=True)
+        discounts = get_all_company_discounts(company_id) if use_discount else {}
+        calc_rows = []
+        for d, ov in review:
+            vals = ov if ov else (d[2], d[3], d[4])
+            keys = ('room_stay', 'supervision', 'nursing')
+            parts = [float(vals[i]) * days * (1 - discounts.get(keys[i], 0) / 100) for i in range(3)]
+            calc_rows.append({
+                "البند": d[1],
+                "بعد الخصم": f"{sum(parts):,.2f} ج.م",
+                "تفاصيل": f"إقامة {parts[0]:,.0f} + إشراف {parts[1]:,.0f} + تمريض {parts[2]:,.0f}",
+            })
+        st.dataframe(pd.DataFrame(calc_rows), hide_index=True, use_container_width=True)
+
+        st.markdown("---")
+        if st.session_state.is_admin:
+            st.subheader("✏️ تعديل أسعار الشركة")
+            for d, ov in review:
+                iid, item_name = d[0], d[1]
+                current = ov if ov else (d[2], d[3], d[4])
+                ref = INPATIENT_REFERENCE[iid]
+                with st.expander(f"🩺 {item_name} — الحالي: {current[0]:,.0f} / {current[1]:,.0f} / {current[2]:,.0f}"):
+                    c1, c2, c3 = st.columns(3)
+                    with c1:
+                        room = st.number_input("سعر الإقامة/يوم", min_value=0.0, value=float(current[0]), key=f"rev_room_{iid}")
+                    with c2:
+                        sup = st.number_input("الإشراف الطبي/يوم", min_value=0.0, value=float(current[1]), key=f"rev_sup_{iid}")
+                    with c3:
+                        nur = st.number_input("التمريض المركّز/يوم", min_value=0.0, value=float(current[2]), key=f"rev_nur_{iid}")
+                    st.caption(f"المرجع (لائحة 2026): {ref[0]:,.0f} / {ref[1]:,.0f} / {ref[2]:,.0f}")
+                    if st.button("💾 حفظ السعر", key=f"rev_save_{iid}", type="primary"):
+                        ok, msg = update_company_inpatient_price(company_id, iid, room, sup, nur)
+                        if ok:
+                            st.success(msg)
+                            st.rerun()
+                        else:
+                            st.error(msg)
+        else:
+            st.info("🔑 وضع العرض فقط. سجّل دخول من «⚙️ إدارة المحتوى» لتعديل الأسعار.")
 
 
 # ==================== إدارة الشركات ====================
