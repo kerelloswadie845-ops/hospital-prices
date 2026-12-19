@@ -995,8 +995,10 @@ elif current_page == "🏥 فاتورة العنايات":
         visits_total = 0.0
         other_rad_total = 0.0
         proc_total = 0.0
-        device_fee_total = 0.0
-        device_fee_note_parts = []
+        sono_fee_total = 0.0
+        echo_fee_total = 0.0
+        sono_fee_parts = []
+        echo_fee_parts = []
 
         for item in st.session_state.get('care_service_cart', []):
             nm = normalize_service_name(item['name'])
@@ -1004,8 +1006,8 @@ elif current_page == "🏥 فاتورة العنايات":
             line_total = cd(item['price'] * item['qty'])
 
             is_lab = (cat == 10) or ('تحليل' in nm) or ('معمل' in nm)
-            is_sono_doppler = ('دوبلر' in nm) or ('سونار' in nm)
-            is_echo = ('ايكو' in nm) or ('موجات صوتي' in nm)
+            is_echo = ('ايكو' in nm) or (('موجات صوتي' in nm) and ('قلب' in nm))
+            is_sono_doppler = ('دوبلر' in nm) or ('سونار' in nm) or (('موجات صوتي' in nm) and not is_echo)
             is_visit = ('مرور' in nm) or ('استدعاء' in nm)
             is_other_rad = (cat == 6) and not (is_sono_doppler or is_echo)
 
@@ -1023,30 +1025,33 @@ elif current_page == "🏥 فاتورة العنايات":
                 proc_total += line_total
 
             # رسوم الجهاز تُضاف تلقائياً
-            fee_name = None
             if is_sono_doppler:
                 fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
+                if fee_name in fee_by_name:
+                    sono_fee_total += fee_by_name[fee_name] * item['qty']
+                    sono_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
             elif is_echo:
                 fee_name = "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم"
-            if fee_name and fee_name in fee_by_name:
-                fee_amt = fee_by_name[fee_name] * item['qty']
-                device_fee_total += fee_amt
-                device_fee_note_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
+                if fee_name in fee_by_name:
+                    echo_fee_total += fee_by_name[fee_name] * item['qty']
+                    echo_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
 
         if labs_total > 0:
             line_items.append(("فحوص المعمل", "إجمالي التحاليل", labs_total))
         if sono_doppler_total > 0:
             line_items.append(("سونار / دوبلر", "إجمالي السونار والدوبلر", sono_doppler_total))
+        if sono_fee_total > 0:
+            line_items.append(("رسوم السونار / الدوبلر", " + ".join(sono_fee_parts), sono_fee_total))
         if echo_total > 0:
             line_items.append(("إيكو", "إجمالي الإيكو", echo_total))
+        if echo_fee_total > 0:
+            line_items.append(("رسوم الإيكو", " + ".join(echo_fee_parts), echo_fee_total))
         if visits_total > 0:
             line_items.append(("المرور / الاستدعاء", "إجمالي المرور والاستدعاءات", visits_total))
         if other_rad_total > 0:
             line_items.append(("فحوص الأشعة", "إجمالي الأشعة", other_rad_total))
         if proc_total > 0:
             line_items.append(("الإجراءات", "إجمالي الإجراءات والخدمات", proc_total))
-        if device_fee_total > 0:
-            line_items.append(("رسوم الجهاز", " + ".join(device_fee_note_parts), device_fee_total))
 
         if supplies > 0: line_items.append(("مستلزمات طبية", "", supplies))
 
