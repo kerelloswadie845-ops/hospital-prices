@@ -428,7 +428,7 @@ st.markdown("---")
 
 # ==================== القائمة الجانبية ====================
 st.sidebar.title("🏥 القائمة")
-public_menu = st.sidebar.radio("📋 اختر العملية", ["🔍 البحث عن سعر", "🏥 القسم الداخلي", "🩺 مراجعة العنايات"])
+public_menu = st.sidebar.radio("📋 اختر العملية", ["🔍 البحث عن سعر", "🏥 القسم الداخلي", "🏥 فاتورة العنايات", "🩺 مراجعة العنايات"])
 st.sidebar.markdown("---")
 
 if st.sidebar.button("⚙️ إدارة المحتوى"):
@@ -450,7 +450,7 @@ if st.session_state.get('show_login', False):
 if st.session_state.is_admin:
     st.sidebar.markdown("---"); st.sidebar.success("✅ وضع المدير")
     admin_menu = st.sidebar.radio("⚙️ إدارة النظام", [
-        "🩺 مراجعة العنايات", "🏢 إدارة الشركات", "🧪 إدارة الخدمات", "🏷️ إدارة الخصومات", "⚙️ إعدادات القسم الداخلي", "📊 عرض البيانات", "📤 رفع لائحة أسعار", "✏️ تعديل الأسعار الفردية"
+        "🩺 مراجعة العنايات", "🏥 فاتورة العنايات", "🏢 إدارة الشركات", "🧪 إدارة الخدمات", "🏷️ إدارة الخصومات", "⚙️ إعدادات القسم الداخلي", "📊 عرض البيانات", "📤 رفع لائحة أسعار", "✏️ تعديل الأسعار الفردية"
     ])
     current_page = admin_menu
     st.sidebar.markdown("---")
@@ -870,6 +870,129 @@ elif current_page == "🏥 القسم الداخلي":
         key="download_inpatient_invoice_excel",
     )
     st.success(f"💎 **الإجمالي: {total:,.2f} ج.م**")
+
+
+# ==================== فاتورة العنايات (بنفس طريقة القسم الداخلي) ====================
+elif current_page == "🏥 فاتورة العنايات":
+    st.header("🏥 فاتورة العناية المركزة / المتوسطة")
+    st.caption("نفس طريقة القسم الداخلي للعمليات — من غير تصنيف — والفاتورة تظهر بالشكل المطلوب.")
+
+    companies_df = get_all_companies()
+    if companies_df.empty:
+        st.warning("⚠️ لا توجد شركات مسجلة.")
+    else:
+        c1, c2, c3 = st.columns([2, 1, 1])
+        with c1:
+            company_name = st.selectbox("🏢 الجهة المتعاقدة", companies_df['name'].tolist(), key="careinv_company")
+        company_id = int(companies_df[companies_df['name'] == company_name]['id'].values[0])
+        care_rows = get_inpatient_review(company_id)
+        with c2:
+            care_choice = st.selectbox("🩺 نوع العناية", [d[1] for d, _ in care_rows], key="careinv_type")
+        with c3:
+            days = st.number_input("📅 عدد الأيام", min_value=0.5, value=1.0, step=0.5, format="%.1f", key="careinv_days")
+        care_data = next(d for d, _ in care_rows if d[1] == care_choice)
+        care_id = care_data[0]
+
+        c1, c2, c3 = st.columns(3)
+        with c1: patient_name = st.text_input("👤 اسم المريض", key="careinv_patient")
+        with c2: file_no = st.text_input("📁 رقم الملف", key="careinv_file")
+        with c3: room_no = st.text_input("🛏️ رقم الغرفة", key="careinv_room")
+
+        c1, c2, c3 = st.columns(3)
+        with c1: invoice_no = st.text_input("🧾 رقم الفاتورة", key="careinv_no")
+        with c2: invoice_date = st.text_input("📆 تاريخ الفاتورة", value=datetime.now().strftime("%Y-%m-%d"), key="careinv_date")
+        with c3: entry_date = st.text_input("📥 تاريخ الدخول", key="careinv_entry")
+
+        st.markdown("**➕ بنود إضافية:**")
+        c1, c2, c3 = st.columns(3)
+        with c1: visits_count = st.number_input("عدد مرور الأطباء", min_value=0, value=0, step=1, key="careinv_visits")
+        with c2: visit_price = st.number_input("سعر المرور", min_value=0.0, value=float(get_consultation_price(company_id)), step=50.0, key="careinv_visitprice")
+        with c3: labs = st.number_input("🧪 فحوص المعمل", min_value=0.0, value=0.0, step=10.0, key="careinv_labs")
+        c1, c2, c3 = st.columns(3)
+        with c1: ultra = st.number_input("📡 جهاز السونار / الدوبلر", min_value=0.0, value=0.0, step=10.0, key="careinv_ultra")
+        with c2: supplies = st.number_input("📦 مستلزمات طبية", min_value=0.0, value=0.0, step=10.0, key="careinv_supplies")
+        with c3: procedures = st.number_input("🔧 الإجراءات", min_value=0.0, value=0.0, step=10.0, key="careinv_proc")
+        meds = st.number_input("💊 الأدوية", min_value=0.0, value=0.0, step=10.0, key="careinv_meds")
+
+        prices = get_company_inpatient_price(company_id, care_id)
+        discounts = get_all_company_discounts(company_id)
+        room = prices[0] * days * (1 - discounts.get('room_stay', 0) / 100)
+        sup = prices[1] * days * (1 - discounts.get('supervision', 0) / 100)
+        nur = prices[2] * days * (1 - discounts.get('nursing', 0) / 100)
+        doc = visits_count * visit_price
+
+        line_items = [
+            ("الإقامة", f"[{days:.2f}*{prices[0]:.2f} {care_choice}]", room),
+            ("إشراف طبي ورعاية", f"[{days:.2f}*{prices[1]:.2f} {care_choice}]", sup),
+            ("رعاية تمريضية", f"[{days:.2f}*{prices[2]:.2f} {care_choice}]", nur),
+        ]
+        if doc > 0: line_items.append(("مرور الاطباء", f"[{visits_count}*{visit_price:.2f} استدعاء استشاري زائر]", doc))
+        if labs > 0: line_items.append(("فحوص المعمل", "", labs))
+        if ultra > 0: line_items.append(("جهاز السونار / الدوبلر", "", ultra))
+        if supplies > 0: line_items.append(("مستلزمات طبية", "", supplies))
+        if procedures > 0: line_items.append(("الإجراءات", "", procedures))
+
+        subtotal = sum(x[2] for x in line_items)
+        service_pct = get_company_service_percent(company_id)
+        service_fee = subtotal * service_pct / 100
+        stamp = get_inpatient_setting('stamp_fee')
+        grand = subtotal + service_fee + stamp + meds
+
+        st.markdown("---")
+        st.subheader("🧾 الفاتورة")
+        rows_html = "".join(
+            f"<tr><td>{n}</td><td class='note'>{note}</td><td class='num'>{v:,.2f}</td></tr>"
+            for n, note, v in line_items
+        )
+        css = """
+        <style>
+        .inv{background:#fff;color:#1e293b;padding:26px;border:1px solid #cbd5e1;border-radius:8px;direction:rtl;font-family:'Segoe UI',Tahoma,sans-serif;max-width:1000px;margin:auto}
+        .inv h2{text-align:center;margin:0 0 6px;font-size:22px}
+        .inv .sub{text-align:center;color:#64748b;margin-bottom:16px}
+        .inv .meta{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px;margin-bottom:18px;font-size:14px}
+        .inv .meta b{color:#475569}
+        .inv table{width:100%;border-collapse:collapse;font-size:14px}
+        .inv th,.inv td{border:1px solid #e2e8f0;padding:8px;text-align:right}
+        .inv th{background:#f1f5f9}
+        .inv td.note{color:#64748b;font-size:12px}
+        .inv td.num{font-weight:700;white-space:nowrap}
+        .inv .tot{margin-top:14px;font-size:16px}
+        .inv .tot div{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed #e2e8f0}
+        .inv .grand{font-size:22px;font-weight:900;color:#2563eb;border-top:2px solid #334155;border-bottom:none;margin-top:8px}
+        </style>
+        """
+        invoice_html = css + f"""
+        <div class="inv">
+          <h2>مستشفى عبد الله عيسى التخصصي</h2>
+          <div class="sub">فاتورة عناية — {care_choice}</div>
+          <div class="meta">
+            <div><b>رقم الفاتورة:</b> {invoice_no}</div>
+            <div><b>تاريخ الفاتورة:</b> {invoice_date}</div>
+            <div><b>رقم المستشفى:</b> 11695</div>
+            <div><b>اسم المريض:</b> {patient_name}</div>
+            <div><b>رقم الملف:</b> {file_no}</div>
+            <div><b>رقم الغرفة:</b> {room_no}</div>
+            <div><b>تاريخ الدخول:</b> {entry_date}</div>
+            <div><b>الجهة المتعاقدة:</b> {company_name}</div>
+          </div>
+          <table>
+            <thead><tr><th>نوع الخدمة</th><th>ملاحظات</th><th>المبلغ</th></tr></thead>
+            <tbody>{rows_html}</tbody>
+          </table>
+          <div class="tot">
+            <div><span>الإجمالي</span><span>{subtotal:,.2f} ج.م</span></div>
+            <div><span>خدمة ({service_pct:g}%)</span><span>{service_fee:,.2f} ج.م</span></div>
+            <div><span>دمغة</span><span>{stamp:,.2f} ج.م</span></div>
+            <div><span>الأدوية</span><span>{meds:,.2f} ج.م</span></div>
+            <div class="grand"><span>الإجمالي المستحق</span><span>{grand:,.2f} ج.م</span></div>
+          </div>
+        </div>
+        """
+        st.markdown(invoice_html, unsafe_allow_html=True)
+        st.download_button("⬇️ تنزيل الفاتورة HTML", data=invoice_html.encode("utf-8"),
+                           file_name=f"care_invoice_{invoice_no or 'invoice'}.html",
+                           mime="text/html", key="careinv_download")
+        st.success(f"💎 **الإجمالي المستحق: {grand:,.2f} ج.م**")
 
 
 # ==================== مراجعة العناية المركزة والمتوسطة ====================
