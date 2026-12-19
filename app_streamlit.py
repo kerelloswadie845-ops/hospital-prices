@@ -925,16 +925,6 @@ elif current_page == "🏥 فاتورة العنايات":
         care_data = next(d for d, _ in care_rows if d[1] == care_choice)
         care_id = care_data[0]
 
-        st.markdown("**🚶 مرور / استدعاء الأطباء:**")
-        visit_options = get_priced_services(company_id, [2], ['مرور', 'استدعاء'])
-        visit_labels = {f"{v[1]} — {v[2]:,.0f} ج.م": v for v in visit_options}
-        c1, c2 = st.columns([3, 1])
-        with c1:
-            chosen_visit = st.selectbox("نوع المرور / الاستدعاء", list(visit_labels.keys()), key="careinv_visit")
-        with c2:
-            visits_count = st.number_input("العدد", min_value=0, value=0, step=1, key="careinv_visits")
-        visit_service = visit_labels[chosen_visit] if visit_labels else None
-
         st.markdown("**📦 مستلزمات وأدوية:**")
         c1, c2 = st.columns(2)
         with c1: supplies = st.number_input("📦 مستلزمات طبية", min_value=0.0, value=0.0, step=10.0, key="careinv_supplies")
@@ -959,8 +949,9 @@ elif current_page == "🏥 فاتورة العنايات":
             with c3:
                 st.write("")
                 if st.button("➕ إضافة", key=f"{key}_add"):
-                    o = labels[chosen]
-                    st.session_state[cart_key].append({'id': o[0], 'name': o[1], 'price': o[2], 'qty': int(qty)})
+                    o = labels.get(chosen)
+                    if o:
+                        st.session_state[cart_key].append({'id': o[0], 'name': o[1], 'price': o[2], 'qty': int(qty)})
             if st.session_state[cart_key]:
                 for i, item in enumerate(st.session_state[cart_key]):
                     cc1, cc2, cc3 = st.columns([3, 1, 1])
@@ -973,16 +964,9 @@ elif current_page == "🏥 فاتورة العنايات":
                     st.session_state[cart_key] = []
 
         st.markdown("---")
-        care_services = get_care_services_for_company(company_id)
-        render_item_picker("🔧 الإجراءات / خدمات العناية", "careinv_care", care_services, "care_service_cart")
-
-        st.markdown("---")
-        lab_services = get_priced_services(company_id, [10])
-        render_item_picker("🧪 فحوص المعمل", "careinv_lab", lab_services, "care_lab_cart")
-
-        st.markdown("---")
-        imaging_services = get_priced_services(company_id, [6, 2], ['دوبلر', 'سونار', 'ايكو', 'موجات صوتي'])
-        render_item_picker("📡 سونار / دوبلر / ايكو", "careinv_img", imaging_services, "care_img_cart")
+        all_services = [s for s in get_priced_services(company_id)
+                        if not normalize_service_name(s[1]).startswith('رسوم')]
+        render_item_picker("🔍 كل الخدمات (مرور / فحوص / إجراءات / سونار …)", "careinv_all", all_services, "care_service_cart")
 
         prices = get_company_inpatient_price(company_id, care_id)
         discounts = get_all_company_discounts(company_id)
@@ -1000,28 +984,21 @@ elif current_page == "🏥 فاتورة العنايات":
             ("إشراف طبي ورعاية", f"[{days:.2f}*{prices[1]:.2f} {care_choice}]", sup),
             ("رعاية تمريضية", f"[{days:.2f}*{prices[2]:.2f} {care_choice}]", nur),
         ]
-        if visit_service and visits_count > 0:
-            line_items.append((visit_service[1],
-                               f"[{visits_count}*{visit_service[2]:.2f} {visit_service[1]}]",
-                               cd(visit_service[2] * visits_count)))
-
         fee_services = get_priced_services(company_id, [2], ['رسوم نقل جهاز', 'رسوم عمل الموجات'])
         fee_by_name = {s[1]: s[2] for s in fee_services}
-        for cart_key in ('care_lab_cart', 'care_img_cart', 'care_service_cart'):
-            for item in st.session_state.get(cart_key, []):
-                line_items.append((item['name'],
-                                   f"[{item['qty']}*{item['price']:.2f} {item['name']}]",
-                                   cd(item['price'] * item['qty'])))
-                if cart_key == 'care_img_cart':
-                    nm = normalize_service_name(item['name'])
-                    fee_name = None
-                    if 'دوبلر' in nm or 'سونار' in nm:
-                        fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
-                    elif 'ايكو' in nm or 'موجات صوتي' in nm:
-                        fee_name = "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم"
-                    if fee_name and fee_name in fee_by_name:
-                        line_items.append((fee_name, f"[{item['qty']}*{fee_by_name[fee_name]:.2f} رسوم الجهاز]",
-                                           fee_by_name[fee_name] * item['qty']))
+        for item in st.session_state.get('care_service_cart', []):
+            line_items.append((item['name'],
+                               f"[{item['qty']}*{item['price']:.2f} {item['name']}]",
+                               cd(item['price'] * item['qty'])))
+            nm = normalize_service_name(item['name'])
+            fee_name = None
+            if 'دوبلر' in nm or 'سونار' in nm:
+                fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
+            elif 'ايكو' in nm or 'موجات صوتي' in nm:
+                fee_name = "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم"
+            if fee_name and fee_name in fee_by_name:
+                line_items.append((fee_name, f"[{item['qty']}*{fee_by_name[fee_name]:.2f} رسوم الجهاز]",
+                                   fee_by_name[fee_name] * item['qty']))
 
         if supplies > 0: line_items.append(("مستلزمات طبية", "", supplies))
 
