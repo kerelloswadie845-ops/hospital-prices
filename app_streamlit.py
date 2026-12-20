@@ -1048,10 +1048,10 @@ elif current_page == "🏥 فاتورة العنايات":
             line_total = cd(item['price'] * item['qty'], cat)
 
             is_lab = (cat == 10) or ('تحليل' in nm) or ('معمل' in nm)
-            is_echo = ('ايكو' in nm) or (('موجات صوتي' in nm) and ('قلب' in nm))
+            is_echo = any(k in nm for k in ['ايكو', 'إيكو', 'أيكو', 'echo']) or (('موجات صوتي' in nm) and ('قلب' in nm))
             is_sono_doppler = ('دوبلر' in nm) or ('سونار' in nm) or (('موجات صوتي' in nm) and not is_echo)
             is_visit = ('مرور' in nm) or ('استدعاء' in nm)
-            rad_keywords = ['مقطعي', 'اشعه', 'أشعه', 'رنين', 'xray', 'x ray', 'صوره شعاع', 'صورة شعاع', 'بانوراما', 'ديكسا', 'dexa', 'ماموجرام', 'mammogram']
+            rad_keywords = ['مقطعي', 'اشعه', 'أشعه', 'رنين', 'xray', 'x ray', 'صوره شعاع', 'صورة شعاع', 'صورة اشعه', 'صورة أشعة', 'بانوراما', 'ديكسا', 'dexa', 'ماموجرام', 'mammogram']
             is_other_rad = ((cat == 6) or any(k in nm for k in rad_keywords)) and not (is_sono_doppler or is_echo)
 
             if is_lab:
