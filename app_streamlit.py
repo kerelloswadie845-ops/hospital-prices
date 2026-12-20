@@ -1040,6 +1040,7 @@ elif current_page == "🏥 فاتورة العنايات":
         echo_fee_total = 0.0
         sono_fee_parts = []
         echo_fee_parts = []
+        rad_items = []
 
         for item in st.session_state.get('care_service_cart', []):
             nm = normalize_service_name(item['name'])
@@ -1059,6 +1060,7 @@ elif current_page == "🏥 فاتورة العنايات":
                 visits_total += line_total
             elif is_other_rad:
                 other_rad_total += line_total
+                rad_items.append(f"{item['name']} ×{item['qty']}")
             else:
                 # السونار/الدوبلر/الإيكو والخدمات الأخرى ضمن الإجراءات (الرسوم تظل منفصلة)
                 proc_total += line_total
@@ -1084,7 +1086,7 @@ elif current_page == "🏥 فاتورة العنايات":
         if visits_total > 0:
             line_items.append(("المرور / الاستدعاء", "إجمالي المرور والاستدعاءات", visits_total))
         if other_rad_total > 0:
-            line_items.append(("فحوص الأشعة", "إجمالي الأشعة", other_rad_total))
+            line_items.append(("فحوص الأشعة", "، ".join(rad_items) if rad_items else "إجمالي الأشعة", other_rad_total))
         if proc_total > 0:
             line_items.append(("الإجراءات", "إجمالي الإجراءات والخدمات", proc_total))
 
@@ -1099,7 +1101,7 @@ elif current_page == "🏥 فاتورة العنايات":
         st.markdown("---")
         st.subheader("🧾 الفاتورة")
         rows_html = "".join(
-            f"<tr><td>{n}</td><td class='note'>{note}</td><td class='num'>{v:,.2f}</td></tr>"
+            f"<tr><td>{n}" + (f"<div class='note' style='margin-top:4px;font-size:11px;color:#64748b'>{note}</div>" if note else "") + f"</td><td class='num'>{v:,.2f}</td></tr>"
             for n, note, v in line_items
         )
         css = """
@@ -1129,7 +1131,7 @@ elif current_page == "🏥 فاتورة العنايات":
             <div><b>الجهة المتعاقدة:</b> {company_name}</div>
           </div>
           <table>
-            <thead><tr><th>نوع الخدمة</th><th>ملاحظات</th><th>المبلغ</th></tr></thead>
+            <thead><tr><th>نوع الخدمة</th><th>المبلغ</th></tr></thead>
             <tbody>{rows_html}</tbody>
           </table>
           <div class="tot">
