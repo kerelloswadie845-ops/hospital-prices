@@ -1039,16 +1039,16 @@ elif current_page == "🏥 فاتورة العنايات":
             else:
                 proc_total += line_total
 
-            # رسوم الجهاز تُضاف تلقائياً (لا يُطبق عليها خصم الملحق)
+            # رسوم الجهاز تُضاف تلقائياً (بنفس خصم بند الأشعة/الخدمة)
             if is_sono_doppler:
                 fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
                 if fee_name in fee_by_name:
-                    sono_fee_total += fee_by_name[fee_name] * item['qty']
+                    sono_fee_total += cd(fee_by_name[fee_name] * item['qty'], cat)
                     sono_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
             elif is_echo:
                 fee_name = "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم"
                 if fee_name in fee_by_name:
-                    echo_fee_total += fee_by_name[fee_name] * item['qty']
+                    echo_fee_total += cd(fee_by_name[fee_name] * item['qty'], cat)
                     echo_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
 
         if labs_total > 0:
