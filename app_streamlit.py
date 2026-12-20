@@ -1050,7 +1050,8 @@ elif current_page == "🏥 فاتورة العنايات":
             is_echo = ('ايكو' in nm) or (('موجات صوتي' in nm) and ('قلب' in nm))
             is_sono_doppler = ('دوبلر' in nm) or ('سونار' in nm) or (('موجات صوتي' in nm) and not is_echo)
             is_visit = ('مرور' in nm) or ('استدعاء' in nm)
-            is_other_rad = (cat == 6) and not (is_sono_doppler or is_echo)
+            rad_keywords = ['مقطعي', 'اشعه', 'أشعه', 'رنين', 'xray', 'x ray', 'صوره شعاع', 'صورة شعاع', 'بانوراما', 'ديكسا', 'dexa', 'ماموجرام', 'mammogram']
+            is_other_rad = ((cat == 6) or any(k in nm for k in rad_keywords)) and not (is_sono_doppler or is_echo)
 
             if is_lab:
                 labs_total += line_total
