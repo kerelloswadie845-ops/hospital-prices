@@ -1048,6 +1048,7 @@ elif current_page == "🏥 فاتورة العنايات":
         echo_fee_parts = []
         rad_items = []
         proc_items = []
+        labs_group = {}
 
         for item in st.session_state.get('care_service_cart', []):
             nm = normalize_service_name(item['name'])
@@ -1064,6 +1065,10 @@ elif current_page == "🏥 فاتورة العنايات":
 
             if is_lab:
                 labs_total += line_total
+                k = item['name']
+                g = labs_group.setdefault(k, {'qty': 0, 'total': 0.0})
+                g['qty'] += item['qty']
+                g['total'] += line_total
             elif is_visit:
                 visits_total += line_total
             elif is_other_rad:
@@ -1087,7 +1092,8 @@ elif current_page == "🏥 فاتورة العنايات":
                     echo_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
 
         if labs_total > 0:
-            line_items.append(("فحوص المعمل", "إجمالي التحاليل", labs_total))
+            labs_note = "، ".join([f"{name} ×{v['qty']} = {v['total']:,.2f}" for name, v in labs_group.items()])
+            line_items.append(("فحوص المعمل", labs_note, labs_total))
         if sono_fee_total > 0:
             line_items.append(("رسوم السونار / الدوبلر", " + ".join(sono_fee_parts), sono_fee_total))
         if echo_fee_total > 0:
