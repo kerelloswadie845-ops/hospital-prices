@@ -960,7 +960,7 @@ elif current_page == "🏥 فاتورة العنايات":
         with c1: supplies = st.number_input("📦 مستلزمات طبية", min_value=0.0, value=0.0, step=10.0, key="careinv_supplies")
         with c2: meds = st.number_input("💊 الأدوية", min_value=0.0, value=0.0, step=10.0, key="careinv_meds")
 
-        def render_item_picker(title, key, options, cart_key):
+        def render_item_picker(title, key, options, cart_key, discount_fn=None):
             st.markdown(f"**{title}:**")
             if cart_key not in st.session_state:
                 st.session_state[cart_key] = []
@@ -985,9 +985,16 @@ elif current_page == "🏥 فاتورة العنايات":
                         })
             if st.session_state[cart_key]:
                 for i, item in enumerate(st.session_state[cart_key]):
+                    gross = item['price'] * item['qty']
+                    net = discount_fn(gross, item.get('cat')) if discount_fn else gross
                     cc1, cc2, cc3 = st.columns([3, 1, 1])
-                    with cc1: st.write(f"**{item['name']}** — {item['price']:,.0f} ج.م × العدد {item['qty']}")
-                    with cc2: st.write(f"{item['price'] * item['qty']:,.2f} ج.م")
+                    with cc1:
+                        st.write(f"**{item['name']}** — {item['price']:,.0f} ج.م × العدد {item['qty']}")
+                        if abs(gross - net) > 0.005:
+                            st.caption(f"قبل الخصم: {gross:,.2f} ج.م — بعد الخصم: {net:,.2f} ج.م")
+                        else:
+                            st.caption("بدون خصم")
+                    with cc2: st.write(f"{net:,.2f} ج.م")
                     with cc3:
                         if st.button("🗑️", key=f"{key}_del_{i}"):
                             st.session_state[cart_key].pop(i)
@@ -995,21 +1002,20 @@ elif current_page == "🏥 فاتورة العنايات":
                     st.session_state[cart_key] = []
 
         st.markdown("---")
-        all_services = [s for s in get_priced_services(company_id)
-                        if not normalize_service_name(s[1]).startswith('رسوم')]
-        render_item_picker("🔍 كل الخدمات (مرور / فحوص / إجراءات / سونار …)", "careinv_all", all_services, "care_service_cart")
-
         discounts = get_all_company_discounts(company_id)
         category_discounts = get_company_category_discounts(company_id)
-
-        # خصم بنود العناية: خصم الملحق (من إدارة الخصومات) أولاً، ولو مش موجود يُستخدم خصم care_services
         def service_discount(cat):
             if cat is not None and int(cat) in category_discounts:
                 return float(category_discounts[int(cat)])
             return float(discounts.get('care_services', 0))
-
         def cd(v, cat=None):
             return v * (1 - service_discount(cat) / 100)
+
+        all_services = [s for s in get_priced_services(company_id)
+                        if not normalize_service_name(s[1]).startswith('رسوم')]
+        render_item_picker("🔍 كل الخدمات (مرور / فحوص / إجراءات / سونار …)", "careinv_all", all_services, "care_service_cart", discount_fn=cd)
+
+        # (discounts/category_discounts/cd معرفين فوق عشان قائمة البنود)
 
         line_items = []
         stay_names = []
