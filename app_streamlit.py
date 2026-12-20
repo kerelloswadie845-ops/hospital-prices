@@ -923,17 +923,37 @@ elif current_page == "🏥 فاتورة العنايات":
     if companies_df.empty:
         st.warning("⚠️ لا توجد شركات مسجلة.")
     else:
-        c1, c2, c3 = st.columns([2, 1, 1])
-        with c1:
-            company_name = st.selectbox("🏢 الجهة المتعاقدة", companies_df['name'].tolist(), key="careinv_company")
+        company_name = st.selectbox("🏢 الجهة المتعاقدة", companies_df['name'].tolist(), key="careinv_company")
         company_id = int(companies_df[companies_df['name'] == company_name]['id'].values[0])
-        care_rows = get_inpatient_review(company_id)
+
+        st.markdown("**🛏️ فترات الإقامة / العناية (ممكن تضيف أكتر من فترة):**")
+        if 'care_stays' not in st.session_state:
+            st.session_state.care_stays = []
+        all_inpatient = get_inpatient_services()
+        stay_options = {str(r[1]): r for r in all_inpatient}
+        c1, c2, c3 = st.columns([3, 1, 1])
+        with c1:
+            stay_type = st.selectbox("نوع الإقامة/العناية", list(stay_options.keys()), key="careinv_stay_type")
         with c2:
-            care_choice = st.selectbox("🩺 نوع العناية", [d[1] for d, _ in care_rows], key="careinv_type")
+            stay_days = st.number_input("الأيام", min_value=0.5, value=1.0, step=0.5, format="%.1f", key="careinv_stay_days")
         with c3:
-            days = st.number_input("📅 عدد الأيام", min_value=0.5, value=1.0, step=0.5, format="%.1f", key="careinv_days")
-        care_data = next(d for d, _ in care_rows if d[1] == care_choice)
-        care_id = care_data[0]
+            st.write("")
+            if st.button("➕ إضافة فترة", key="careinv_add_stay"):
+                r = stay_options[stay_type]
+                st.session_state.care_stays.append({'id': int(r[0]), 'name': str(r[1]), 'days': float(stay_days)})
+
+        if st.session_state.care_stays:
+            for i, stay in enumerate(st.session_state.care_stays):
+                sc1, sc2, sc3 = st.columns([3, 1, 1])
+                with sc1: st.write(f"**{stay['name']}** — {stay['days']:g} يوم")
+                with sc2: st.write("")
+                with sc3:
+                    if st.button("🗑️", key=f"careinv_del_stay_{i}"):
+                        st.session_state.care_stays.pop(i)
+            if st.button("🧹 مسح الفترات", key="careinv_clear_stays"):
+                st.session_state.care_stays = []
+        else:
+            st.caption("لم تُضف فترات بعد — اختر النوع والأيام واضغط «إضافة فترة».")
 
         st.markdown("**📦 مستلزمات وأدوية:**")
         c1, c2 = st.columns(2)
@@ -979,12 +999,8 @@ elif current_page == "🏥 فاتورة العنايات":
                         if not normalize_service_name(s[1]).startswith('رسوم')]
         render_item_picker("🔍 كل الخدمات (مرور / فحوص / إجراءات / سونار …)", "careinv_all", all_services, "care_service_cart")
 
-        prices = get_company_inpatient_price(company_id, care_id)
         discounts = get_all_company_discounts(company_id)
         category_discounts = get_company_category_discounts(company_id)
-        room = prices[0] * days * (1 - discounts.get('room_stay', 0) / 100)
-        sup = prices[1] * days * (1 - discounts.get('supervision', 0) / 100)
-        nur = prices[2] * days * (1 - discounts.get('nursing', 0) / 100)
 
         # خصم بنود العناية: خصم الملحق (من إدارة الخصومات) أولاً، ولو مش موجود يُستخدم خصم care_services
         def service_discount(cat):
@@ -995,11 +1011,21 @@ elif current_page == "🏥 فاتورة العنايات":
         def cd(v, cat=None):
             return v * (1 - service_discount(cat) / 100)
 
-        line_items = [
-            ("الإقامة", f"[{days:.2f}*{prices[0]:.2f} {care_choice}]", room),
-            ("إشراف طبي ورعاية", f"[{days:.2f}*{prices[1]:.2f} {care_choice}]", sup),
-            ("رعاية تمريضية", f"[{days:.2f}*{prices[2]:.2f} {care_choice}]", nur),
-        ]
+        line_items = []
+        stay_names = []
+        total_days = 0.0
+        for stay in st.session_state.get('care_stays', []):
+            prices = get_company_inpatient_price(company_id, stay['id'])
+            sdays = float(stay['days'])
+            sname = stay['name']
+            stay_names.append(f"{sname} ({sdays:g} يوم)")
+            total_days += sdays
+            room = prices[0] * sdays * (1 - discounts.get('room_stay', 0) / 100)
+            sup = prices[1] * sdays * (1 - discounts.get('supervision', 0) / 100)
+            nur = prices[2] * sdays * (1 - discounts.get('nursing', 0) / 100)
+            line_items.append(("الإقامة", f"[{sdays:.2f}*{prices[0]:.2f} {sname}]", room))
+            line_items.append(("إشراف طبي ورعاية", f"[{sdays:.2f}*{prices[1]:.2f} {sname}]", sup))
+            line_items.append(("رعاية تمريضية", f"[{sdays:.2f}*{prices[2]:.2f} {sname}]", nur))
         fee_services = get_priced_services(company_id, [2], ['رسوم نقل جهاز', 'رسوم عمل الموجات'])
         fee_by_name = {s[1]: s[2] for s in fee_services}
 
@@ -1028,15 +1054,12 @@ elif current_page == "🏥 فاتورة العنايات":
 
             if is_lab:
                 labs_total += line_total
-            elif is_sono_doppler:
-                sono_doppler_total += line_total
-            elif is_echo:
-                echo_total += line_total
             elif is_visit:
                 visits_total += line_total
             elif is_other_rad:
                 other_rad_total += line_total
             else:
+                # السونار/الدوبلر/الإيكو والخدمات الأخرى ضمن الإجراءات (الرسوم تظل منفصلة)
                 proc_total += line_total
 
             # رسوم الجهاز تُضاف تلقائياً (بنفس خصم بند الأشعة/الخدمة)
@@ -1053,12 +1076,8 @@ elif current_page == "🏥 فاتورة العنايات":
 
         if labs_total > 0:
             line_items.append(("فحوص المعمل", "إجمالي التحاليل", labs_total))
-        if sono_doppler_total > 0:
-            line_items.append(("سونار / دوبلر", "إجمالي السونار والدوبلر", sono_doppler_total))
         if sono_fee_total > 0:
             line_items.append(("رسوم السونار / الدوبلر", " + ".join(sono_fee_parts), sono_fee_total))
-        if echo_total > 0:
-            line_items.append(("إيكو", "إجمالي الإيكو", echo_total))
         if echo_fee_total > 0:
             line_items.append(("رسوم الإيكو", " + ".join(echo_fee_parts), echo_fee_total))
         if visits_total > 0:
@@ -1099,12 +1118,13 @@ elif current_page == "🏥 فاتورة العنايات":
         .inv .grand{font-size:22px;font-weight:900;color:#2563eb;border-top:2px solid #334155;border-bottom:none;margin-top:8px}
         </style>
         """
+        stays_label = " + ".join(stay_names) if stay_names else "—"
         invoice_html = css + f"""
         <div class="inv">
           <h2>مستشفى عبد الله عيسى التخصصي</h2>
-          <div class="sub">فاتورة عناية — {care_choice}</div>
+          <div class="sub">فاتورة عناية — {stays_label}</div>
           <div class="meta">
-            <div><b>عدد الأيام:</b> {days:g}</div>
+            <div><b>إجمالي الأيام:</b> {total_days:g}</div>
             <div><b>الجهة المتعاقدة:</b> {company_name}</div>
           </div>
           <table>
