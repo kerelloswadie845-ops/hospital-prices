@@ -1041,6 +1041,7 @@ elif current_page == "🏥 فاتورة العنايات":
         sono_fee_parts = []
         echo_fee_parts = []
         rad_items = []
+        proc_items = []
 
         for item in st.session_state.get('care_service_cart', []):
             nm = normalize_service_name(item['name'])
@@ -1065,6 +1066,7 @@ elif current_page == "🏥 فاتورة العنايات":
             else:
                 # السونار/الدوبلر/الإيكو والخدمات الأخرى ضمن الإجراءات (الرسوم تظل منفصلة)
                 proc_total += line_total
+                proc_items.append(f"{item['name']} ×{item['qty']}")
 
             # رسوم الجهاز تُضاف تلقائياً (بنفس خصم بند الأشعة/الخدمة)
             if is_sono_doppler:
@@ -1089,7 +1091,7 @@ elif current_page == "🏥 فاتورة العنايات":
         if other_rad_total > 0:
             line_items.append(("فحوص الأشعة", "، ".join(rad_items) if rad_items else "إجمالي الأشعة", other_rad_total))
         if proc_total > 0:
-            line_items.append(("الإجراءات", "إجمالي الإجراءات والخدمات", proc_total))
+            line_items.append(("الإجراءات", "، ".join(proc_items) if proc_items else "إجمالي الإجراءات والخدمات", proc_total))
 
         if supplies > 0: line_items.append(("مستلزمات طبية", "", supplies))
 
