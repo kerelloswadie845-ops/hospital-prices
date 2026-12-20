@@ -1011,7 +1011,7 @@ elif current_page == "🏥 فاتورة العنايات":
         def cd(v, cat=None):
             return v * (1 - service_discount(cat) / 100)
 
-        line_items = []
+        line_items = []  # (name, note, net, gross)
         stay_names = []
         total_days = 0.0
         for stay in st.session_state.get('care_stays', []):
@@ -1020,24 +1020,25 @@ elif current_page == "🏥 فاتورة العنايات":
             sname = stay['name']
             stay_names.append(f"{sname} ({sdays:g} يوم)")
             total_days += sdays
-            room = prices[0] * sdays * (1 - discounts.get('room_stay', 0) / 100)
-            sup = prices[1] * sdays * (1 - discounts.get('supervision', 0) / 100)
-            nur = prices[2] * sdays * (1 - discounts.get('nursing', 0) / 100)
-            line_items.append(("الإقامة", f"[{sdays:.2f}*{prices[0]:.2f} {sname}]", room))
-            line_items.append(("إشراف طبي ورعاية", f"[{sdays:.2f}*{prices[1]:.2f} {sname}]", sup))
-            line_items.append(("رعاية تمريضية", f"[{sdays:.2f}*{prices[2]:.2f} {sname}]", nur))
+            room_gross = prices[0] * sdays
+            sup_gross = prices[1] * sdays
+            nur_gross = prices[2] * sdays
+            room = room_gross * (1 - discounts.get('room_stay', 0) / 100)
+            sup = sup_gross * (1 - discounts.get('supervision', 0) / 100)
+            nur = nur_gross * (1 - discounts.get('nursing', 0) / 100)
+            line_items.append(("الإقامة", f"[{sdays:.2f}*{prices[0]:.2f} {sname}]", room, room_gross))
+            line_items.append(("إشراف طبي ورعاية", f"[{sdays:.2f}*{prices[1]:.2f} {sname}]", sup, sup_gross))
+            line_items.append(("رعاية تمريضية", f"[{sdays:.2f}*{prices[2]:.2f} {sname}]", nur, nur_gross))
         fee_services = get_priced_services(company_id, [2], ['رسوم نقل جهاز', 'رسوم عمل الموجات'])
         fee_by_name = {s[1]: s[2] for s in fee_services}
 
         # تجميع بنود الفاتورة
-        labs_total = 0.0
-        sono_doppler_total = 0.0
-        echo_total = 0.0
-        visits_total = 0.0
-        other_rad_total = 0.0
-        proc_total = 0.0
-        sono_fee_total = 0.0
-        echo_fee_total = 0.0
+        labs_total = labs_gross = 0.0
+        visits_total = visits_gross = 0.0
+        other_rad_total = other_rad_gross = 0.0
+        proc_total = proc_gross = 0.0
+        sono_fee_total = sono_fee_gross = 0.0
+        echo_fee_total = echo_fee_gross = 0.0
         sono_fee_parts = []
         echo_fee_parts = []
         rad_items = []
@@ -1046,7 +1047,8 @@ elif current_page == "🏥 فاتورة العنايات":
         for item in st.session_state.get('care_service_cart', []):
             nm = normalize_service_name(item['name'])
             cat = item.get('cat')
-            line_total = cd(item['price'] * item['qty'], cat)
+            line_gross = item['price'] * item['qty']
+            line_total = cd(line_gross, cat)
 
             is_lab = (cat == 10) or ('تحليل' in nm) or ('معمل' in nm)
             is_echo = any(k in nm for k in ['ايكو', 'إيكو', 'أيكو', 'echo']) or (('موجات صوتي' in nm) and ('قلب' in nm))
@@ -1057,43 +1059,48 @@ elif current_page == "🏥 فاتورة العنايات":
             is_other_rad = ((cat in (11, 12)) or (cat != 6 and any(k in nm for k in rad_keywords))) and not (is_sono_doppler or is_echo)
 
             if is_lab:
-                labs_total += line_total
+                labs_total += line_total; labs_gross += line_gross
             elif is_visit:
-                visits_total += line_total
+                visits_total += line_total; visits_gross += line_gross
             elif is_other_rad:
-                other_rad_total += line_total
+                other_rad_total += line_total; other_rad_gross += line_gross
                 rad_items.append(f"{item['name']} ×{item['qty']}")
             else:
                 # السونار/الدوبلر/الإيكو والخدمات الأخرى ضمن الإجراءات (الرسوم تظل منفصلة)
-                proc_total += line_total
+                proc_total += line_total; proc_gross += line_gross
                 proc_items.append(f"{item['name']} ×{item['qty']}")
 
             # رسوم الجهاز تُضاف تلقائياً (بنفس خصم بند الأشعة/الخدمة)
             if is_sono_doppler:
                 fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
                 if fee_name in fee_by_name:
-                    sono_fee_total += cd(fee_by_name[fee_name] * item['qty'], cat)
+                    fee_gross = fee_by_name[fee_name] * item['qty']
+                    sono_fee_gross += fee_gross
+                    sono_fee_total += cd(fee_gross, cat)
                     sono_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
             elif is_echo:
                 fee_name = "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم"
                 if fee_name in fee_by_name:
-                    echo_fee_total += cd(fee_by_name[fee_name] * item['qty'], cat)
+                    fee_gross = fee_by_name[fee_name] * item['qty']
+                    echo_fee_gross += fee_gross
+                    echo_fee_total += cd(fee_gross, cat)
                     echo_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
 
         if labs_total > 0:
-            line_items.append(("فحوص المعمل", "إجمالي التحاليل", labs_total))
+            line_items.append(("فحوص المعمل", "إجمالي التحاليل", labs_total, labs_gross))
         if sono_fee_total > 0:
-            line_items.append(("رسوم السونار / الدوبلر", " + ".join(sono_fee_parts), sono_fee_total))
+            line_items.append(("رسوم السونار / الدوبلر", " + ".join(sono_fee_parts), sono_fee_total, sono_fee_gross))
         if echo_fee_total > 0:
-            line_items.append(("رسوم الإيكو", " + ".join(echo_fee_parts), echo_fee_total))
+            line_items.append(("رسوم الإيكو", " + ".join(echo_fee_parts), echo_fee_total, echo_fee_gross))
         if visits_total > 0:
-            line_items.append(("المرور / الاستدعاء", "إجمالي المرور والاستدعاءات", visits_total))
+            line_items.append(("المرور / الاستدعاء", "إجمالي المرور والاستدعاءات", visits_total, visits_gross))
         if other_rad_total > 0:
-            line_items.append(("فحوص الأشعة", "، ".join(rad_items) if rad_items else "إجمالي الأشعة", other_rad_total))
+            line_items.append(("فحوص الأشعة", "، ".join(rad_items) if rad_items else "إجمالي الأشعة", other_rad_total, other_rad_gross))
         if proc_total > 0:
-            line_items.append(("الإجراءات", "، ".join(proc_items) if proc_items else "إجمالي الإجراءات والخدمات", proc_total))
+            line_items.append(("الإجراءات", "، ".join(proc_items) if proc_items else "إجمالي الإجراءات والخدمات", proc_total, proc_gross))
 
-        if supplies > 0: line_items.append(("مستلزمات طبية", "", supplies))
+        if supplies > 0:
+            line_items.append(("مستلزمات طبية", "", supplies, supplies))
 
         subtotal = sum(x[2] for x in line_items)
         service_pct = get_company_service_percent(company_id)
@@ -1103,10 +1110,14 @@ elif current_page == "🏥 فاتورة العنايات":
 
         st.markdown("---")
         st.subheader("🧾 الفاتورة")
-        rows_html = "".join(
-            f"<tr><td>{n}" + (f"<div class='note' style='margin-top:4px;font-size:11px;color:#64748b'>{note}</div>" if note else "") + f"</td><td class='num'>{v:,.2f}</td></tr>"
-            for n, note, v in line_items
-        )
+        rows_html = ""
+        for n, note, net, gross in line_items:
+            note_html = f"<div class='note' style='margin-top:4px;font-size:11px;color:#64748b'>{note}</div>" if note else ""
+            if abs(gross - net) > 0.005:
+                amount_html = f"<div>{net:,.2f}</div><div style='font-size:11px;color:#64748b;font-weight:400'>قبل الخصم: {gross:,.2f}</div>"
+            else:
+                amount_html = f"{net:,.2f}"
+            rows_html += f"<tr><td>{n}{note_html}</td><td class='num'>{amount_html}</td></tr>"
         css = """
         <style>
         .inv{background:#fff;color:#1e293b;padding:26px;border:1px solid #cbd5e1;border-radius:8px;direction:rtl;font-family:'Segoe UI',Tahoma,sans-serif;max-width:1000px;margin:auto}
