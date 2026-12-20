@@ -1052,7 +1052,8 @@ elif current_page == "🏥 فاتورة العنايات":
             is_sono_doppler = ('دوبلر' in nm) or ('سونار' in nm) or (('موجات صوتي' in nm) and not is_echo)
             is_visit = ('مرور' in nm) or ('استدعاء' in nm)
             rad_keywords = ['مقطعي', 'اشعه', 'أشعه', 'اشعات', 'أشعات', 'رنين', 'xray', 'x ray', 'صوره شعاع', 'صورة شعاع', 'صورة اشعه', 'صورة أشعة', 'بانوراما', 'ديكسا', 'dexa', 'ماموجرام', 'mammogram']
-            is_other_rad = ((cat in (6, 11, 12)) or any(k in nm for k in rad_keywords)) and not (is_sono_doppler or is_echo)
+            # ملحق 5 (cat 6) يدخل الإجراءات؛ ملحق 13/14 (cat 11/12) يدخل فحوص الأشعة
+            is_other_rad = ((cat in (11, 12)) or (cat != 6 and any(k in nm for k in rad_keywords))) and not (is_sono_doppler or is_echo)
 
             if is_lab:
                 labs_total += line_total
