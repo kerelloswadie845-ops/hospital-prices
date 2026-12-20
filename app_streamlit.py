@@ -1014,15 +1014,20 @@ elif current_page == "🏥 فاتورة العنايات":
         line_items = []
         stay_names = []
         total_days = 0.0
+        gross_total = 0.0
         for stay in st.session_state.get('care_stays', []):
             prices = get_company_inpatient_price(company_id, stay['id'])
             sdays = float(stay['days'])
             sname = stay['name']
             stay_names.append(f"{sname} ({sdays:g} يوم)")
             total_days += sdays
-            room = prices[0] * sdays * (1 - discounts.get('room_stay', 0) / 100)
-            sup = prices[1] * sdays * (1 - discounts.get('supervision', 0) / 100)
-            nur = prices[2] * sdays * (1 - discounts.get('nursing', 0) / 100)
+            room_gross = prices[0] * sdays
+            sup_gross = prices[1] * sdays
+            nur_gross = prices[2] * sdays
+            room = room_gross * (1 - discounts.get('room_stay', 0) / 100)
+            sup = sup_gross * (1 - discounts.get('supervision', 0) / 100)
+            nur = nur_gross * (1 - discounts.get('nursing', 0) / 100)
+            gross_total += room_gross + sup_gross + nur_gross
             line_items.append(("الإقامة", f"[{sdays:.2f}*{prices[0]:.2f} {sname}]", room))
             line_items.append(("إشراف طبي ورعاية", f"[{sdays:.2f}*{prices[1]:.2f} {sname}]", sup))
             line_items.append(("رعاية تمريضية", f"[{sdays:.2f}*{prices[2]:.2f} {sname}]", nur))
@@ -1046,7 +1051,9 @@ elif current_page == "🏥 فاتورة العنايات":
         for item in st.session_state.get('care_service_cart', []):
             nm = normalize_service_name(item['name'])
             cat = item.get('cat')
-            line_total = cd(item['price'] * item['qty'], cat)
+            line_gross = item['price'] * item['qty']
+            gross_total += line_gross
+            line_total = cd(line_gross, cat)
 
             is_lab = (cat == 10) or ('تحليل' in nm) or ('معمل' in nm)
             is_echo = any(k in nm for k in ['ايكو', 'إيكو', 'أيكو', 'echo']) or (('موجات صوتي' in nm) and ('قلب' in nm))
@@ -1072,12 +1079,16 @@ elif current_page == "🏥 فاتورة العنايات":
             if is_sono_doppler:
                 fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
                 if fee_name in fee_by_name:
-                    sono_fee_total += cd(fee_by_name[fee_name] * item['qty'], cat)
+                    fee_gross = fee_by_name[fee_name] * item['qty']
+                    gross_total += fee_gross
+                    sono_fee_total += cd(fee_gross, cat)
                     sono_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
             elif is_echo:
                 fee_name = "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم"
                 if fee_name in fee_by_name:
-                    echo_fee_total += cd(fee_by_name[fee_name] * item['qty'], cat)
+                    fee_gross = fee_by_name[fee_name] * item['qty']
+                    gross_total += fee_gross
+                    echo_fee_total += cd(fee_gross, cat)
                     echo_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
 
         if labs_total > 0:
@@ -1093,15 +1104,26 @@ elif current_page == "🏥 فاتورة العنايات":
         if proc_total > 0:
             line_items.append(("الإجراءات", "، ".join(proc_items) if proc_items else "إجمالي الإجراءات والخدمات", proc_total))
 
-        if supplies > 0: line_items.append(("مستلزمات طبية", "", supplies))
+        if supplies > 0:
+            line_items.append(("مستلزمات طبية", "", supplies))
+            gross_total += supplies
 
         subtotal = sum(x[2] for x in line_items)
+        discount_amount = gross_total - subtotal
         service_pct = get_company_service_percent(company_id)
         service_fee = subtotal * service_pct / 100
         stamp = get_inpatient_setting('stamp_fee')
         grand = subtotal + service_fee + stamp + meds
 
         st.markdown("---")
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.metric("الإجمالي قبل الخصم", f"{gross_total:,.2f} ج.م")
+        with c2:
+            st.metric("الخصم", f"{discount_amount:,.2f} ج.م")
+        with c3:
+            st.metric("بعد الخصم", f"{subtotal:,.2f} ج.م")
+
         st.subheader("🧾 الفاتورة")
         rows_html = "".join(
             f"<tr><td>{n}" + (f"<div class='note' style='margin-top:4px;font-size:11px;color:#64748b'>{note}</div>" if note else "") + f"</td><td class='num'>{v:,.2f}</td></tr>"
