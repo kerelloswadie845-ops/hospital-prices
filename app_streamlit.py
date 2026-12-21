@@ -245,6 +245,16 @@ def get_company_category_discounts(company_id):
 
 
 @st.cache_data(ttl=60)
+def get_company_service_prices_map(company_id):
+    """خريطة أسعار خدمات الشركة {service_id: price} لإعادة تسعير البنود عند تغيير الشركة."""
+    if not company_id: return {}
+    conn = get_db_connection(); cur = conn.cursor()
+    cur.execute('SELECT service_id, price FROM base_prices WHERE company_id = %s', (company_id,))
+    rows = cur.fetchall(); cur.close(); conn.close()
+    return {int(r[0]): float(r[1]) for r in rows}
+
+
+@st.cache_data(ttl=60)
 def get_company_service_percent(company_id):
     """نسبة الخدمة لشركة بعينها، والافتراضي من الإعدادات الثابتة لو مفيش قيمة خاصة."""
     default = get_inpatient_setting('service_percent')
@@ -1072,7 +1082,7 @@ elif current_page == "🏥 فاتورة العنايات":
         with c1: supplies = st.number_input("📦 مستلزمات طبية", min_value=0.0, value=0.0, step=10.0, key="careinv_supplies")
         with c2: meds = st.number_input("💊 الأدوية", min_value=0.0, value=0.0, step=10.0, key="careinv_meds")
 
-        def render_item_picker(title, key, options, cart_key, discount_fn=None):
+        def render_item_picker(title, key, options, cart_key, discount_fn=None, price_map=None):
             st.markdown(f"**{title}:**")
             if cart_key not in st.session_state:
                 st.session_state[cart_key] = []
@@ -1097,11 +1107,12 @@ elif current_page == "🏥 فاتورة العنايات":
                         })
             if st.session_state[cart_key]:
                 for i, item in enumerate(st.session_state[cart_key]):
-                    gross = item['price'] * item['qty']
+                    unit_price = price_map.get(item['id'], item.get('price', 0)) if price_map is not None else item.get('price', 0)
+                    gross = unit_price * item['qty']
                     net = discount_fn(gross, item.get('cat')) if discount_fn else gross
                     cc1, cc2, cc3 = st.columns([3, 1, 1])
                     with cc1:
-                        st.write(f"**{item['name']}** — {item['price']:,.0f} ج.م × العدد {item['qty']}")
+                        st.write(f"**{item['name']}** — {unit_price:,.0f} ج.م × العدد {item['qty']}")
                         if abs(gross - net) > 0.005:
                             st.caption(f"قبل الخصم: {gross:,.2f} ج.م — بعد الخصم: {net:,.2f} ج.م")
                         else:
@@ -1116,6 +1127,7 @@ elif current_page == "🏥 فاتورة العنايات":
         st.markdown("---")
         discounts = get_all_company_discounts(company_id)
         category_discounts = get_company_category_discounts(company_id)
+        price_map = get_company_service_prices_map(company_id)
         def service_discount(cat):
             if cat is not None and int(cat) in category_discounts:
                 return float(category_discounts[int(cat)])
@@ -1125,7 +1137,7 @@ elif current_page == "🏥 فاتورة العنايات":
 
         all_services = [s for s in get_priced_services(company_id)
                         if not normalize_service_name(s[1]).startswith('رسوم')]
-        render_item_picker("🔍 كل الخدمات (مرور / فحوص / إجراءات / سونار …)", "careinv_all", all_services, "care_service_cart", discount_fn=cd)
+        render_item_picker("🔍 كل الخدمات (مرور / فحوص / إجراءات / سونار …)", "careinv_all", all_services, "care_service_cart", discount_fn=cd, price_map=price_map)
 
         # (discounts/category_discounts/cd معرفين فوق عشان قائمة البنود)
 
@@ -1165,7 +1177,8 @@ elif current_page == "🏥 فاتورة العنايات":
         for item in st.session_state.get('care_service_cart', []):
             nm = normalize_service_name(item['name'])
             cat = item.get('cat')
-            line_total = cd(item['price'] * item['qty'], cat)
+            unit_price = price_map.get(item['id'], item.get('price', 0))
+            line_total = cd(unit_price * item['qty'], cat)
 
             is_lab = (cat == 10) or ('تحليل' in nm) or ('معمل' in nm)
             is_echo = any(k in nm for k in ['ايكو', 'إيكو', 'أيكو', 'echo']) or (('موجات صوتي' in nm) and ('قلب' in nm))
