@@ -4,6 +4,7 @@ import psycopg2.pool
 import pandas as pd
 import re
 import uuid
+import json
 from datetime import datetime
 from difflib import SequenceMatcher
 
@@ -81,6 +82,12 @@ def ensure_tables_exist():
         cur.execute('''CREATE TABLE IF NOT EXISTS c_arm_prices (id SERIAL PRIMARY KEY, item_name TEXT UNIQUE NOT NULL, price REAL NOT NULL DEFAULT 0)''')
         cur.execute('''CREATE TABLE IF NOT EXISTS consultation_prices (company_id INTEGER PRIMARY KEY REFERENCES companies(id), price REAL NOT NULL DEFAULT 0)''')
         cur.execute('''CREATE TABLE IF NOT EXISTS company_service_percent (company_id INTEGER PRIMARY KEY REFERENCES companies(id), service_percent REAL NOT NULL DEFAULT 20)''')
+        cur.execute('''CREATE TABLE IF NOT EXISTS care_invoice_drafts (
+            name TEXT PRIMARY KEY,
+            company_name TEXT,
+            payload JSONB NOT NULL,
+            updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )''')
         conn.commit()
     except Exception as e:
         conn.rollback()
@@ -88,6 +95,49 @@ def ensure_tables_exist():
     finally:
         cur.close()
         conn.close()
+
+
+# ==================== حفظ فواتير العناية (مسودات) ====================
+def save_care_invoice_draft(name, company_name, payload):
+    conn = get_db_connection(); cur = conn.cursor()
+    try:
+        cur.execute('''INSERT INTO care_invoice_drafts (name, company_name, payload, updated_at)
+                       VALUES (%s,%s,%s,NOW())
+                       ON CONFLICT (name) DO UPDATE SET company_name=EXCLUDED.company_name, payload=EXCLUDED.payload, updated_at=NOW()''',
+                    (name, company_name, json.dumps(payload, ensure_ascii=False)))
+        conn.commit(); st.cache_data.clear(); return True, "✅ تم حفظ الفاتورة"
+    except Exception as e:
+        conn.rollback(); return False, f"❌ {e}"
+    finally:
+        cur.close(); conn.close()
+
+
+@st.cache_data(ttl=30)
+def list_care_invoice_drafts():
+    conn = get_db_connection(); cur = conn.cursor()
+    cur.execute("SELECT name, company_name, to_char(updated_at, 'YYYY-MM-DD HH24:MI') FROM care_invoice_drafts ORDER BY updated_at DESC")
+    rows = cur.fetchall(); cur.close(); conn.close(); return rows
+
+
+def load_care_invoice_draft(name):
+    conn = get_db_connection(); cur = conn.cursor()
+    cur.execute('SELECT company_name, payload FROM care_invoice_drafts WHERE name=%s', (name,))
+    row = cur.fetchone(); cur.close(); conn.close()
+    if not row:
+        return None
+    payload = row[1] if isinstance(row[1], dict) else json.loads(row[1])
+    return {'company_name': row[0], 'payload': payload}
+
+
+def delete_care_invoice_draft(name):
+    conn = get_db_connection(); cur = conn.cursor()
+    try:
+        cur.execute('DELETE FROM care_invoice_drafts WHERE name=%s', (name,))
+        conn.commit(); st.cache_data.clear(); return True
+    except Exception:
+        conn.rollback(); return False
+    finally:
+        cur.close(); conn.close()
 
 
 # ==================== قائمة بنود القسم الداخلي ====================
@@ -923,6 +973,68 @@ elif current_page == "🏥 فاتورة العنايات":
     if companies_df.empty:
         st.warning("⚠️ لا توجد شركات مسجلة.")
     else:
+        # ===== حفظ / تحميل مسودة الفاتورة =====
+        drafts = list_care_invoice_drafts()
+        draft_names = [d[0] for d in drafts]
+        d1, d2, d3, d4 = st.columns([2, 2, 1, 1])
+        with d1:
+            draft_name = st.text_input("📝 اسم الفاتورة (للحفظ)", key="careinv_draft_name", placeholder="مثال: مريض 123")
+        with d2:
+            load_name = st.selectbox("📂 تحميل فاتورة محفوظة", ["— اختر —"] + draft_names, key="careinv_load_name")
+        with d3:
+            save_clicked = st.button("💾 حفظ", key="careinv_save_draft", use_container_width=True)
+        with d4:
+            load_clicked = st.button("📥 تحميل", key="careinv_load_draft", use_container_width=True)
+
+        if load_clicked and load_name and load_name != "— اختر —":
+            loaded = load_care_invoice_draft(load_name)
+            if loaded:
+                p = loaded['payload']
+                st.session_state['careinv_draft_name'] = load_name
+                if loaded.get('company_name') and loaded['company_name'] in companies_df['name'].tolist():
+                    st.session_state['careinv_company'] = loaded['company_name']
+                st.session_state['care_stays'] = p.get('care_stays', [])
+                st.session_state['care_service_cart'] = p.get('care_service_cart', [])
+                st.session_state['careinv_supplies'] = float(p.get('supplies', 0) or 0)
+                st.session_state['careinv_meds'] = float(p.get('meds', 0) or 0)
+                st.session_state['careinv_discount_pct'] = float(p.get('discount_pct', 0) or 0)
+                flash_success(f"✅ تم تحميل الفاتورة: {load_name}")
+                st.rerun()
+            else:
+                flash_error("❌ لم يتم العثور على الفاتورة")
+
+        if save_clicked:
+            if not draft_name or not draft_name.strip():
+                flash_error("❌ اكتب اسم للفاتورة الأول")
+                st.rerun()
+            else:
+                payload = {
+                    'care_stays': st.session_state.get('care_stays', []),
+                    'care_service_cart': st.session_state.get('care_service_cart', []),
+                    'supplies': float(st.session_state.get('careinv_supplies', 0) or 0),
+                    'meds': float(st.session_state.get('careinv_meds', 0) or 0),
+                }
+                company_for_save = st.session_state.get('careinv_company', companies_df['name'].tolist()[0])
+                ok, msg = save_care_invoice_draft(draft_name.strip(), company_for_save, payload)
+                if ok:
+                    flash_success(msg)
+                else:
+                    flash_error(msg)
+                st.rerun()
+
+        # حذف المسودة (اختياري)
+        if draft_names:
+            with st.expander("🗑️ حذف فاتورة محفوظة"):
+                del_name = st.selectbox("اختر الفاتورة", draft_names, key="careinv_del_name")
+                if st.button("حذف", key="careinv_delete_draft"):
+                    if delete_care_invoice_draft(del_name):
+                        flash_success(f"✅ تم حذف: {del_name}")
+                        st.rerun()
+                    else:
+                        flash_error("❌ فشل الحذف")
+
+        st.markdown("---")
+
         company_name = st.selectbox("🏢 الجهة المتعاقدة", companies_df['name'].tolist(), key="careinv_company")
         company_id = int(companies_df[companies_df['name'] == company_name]['id'].values[0])
 
