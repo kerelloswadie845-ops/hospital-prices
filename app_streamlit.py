@@ -1187,6 +1187,16 @@ elif current_page == "🏥 فاتورة العنايات":
             line_items.append(("رعاية تمريضية", f"[{sdays:.2f}*{prices[2]:.2f} {sname}]", nur))
         fee_services = get_priced_services(company_id, [2], ['رسوم نقل جهاز', 'رسوم عمل الموجات'])
         fee_by_name = {s[1]: s[2] for s in fee_services}
+        # fallback: لو الرسوم مش مسعّرة للشركة، استخدم أي سعر متاح
+        if "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية" not in fee_by_name or "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم" not in fee_by_name:
+            conn = get_db_connection(); cur = conn.cursor()
+            cur.execute("""SELECT s.name, bp.price FROM services s JOIN base_prices bp ON bp.service_id=s.id
+                           WHERE s.name IN ('رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية',
+                                            'رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم')
+                           AND bp.price > 0 ORDER BY bp.company_id DESC""")
+            for nm_fee, pr_fee in cur.fetchall():
+                fee_by_name.setdefault(nm_fee, float(pr_fee))
+            cur.close(); conn.close()
 
         # تجميع بنود الفاتورة
         labs_total = 0.0
