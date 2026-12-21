@@ -1172,6 +1172,7 @@ elif current_page == "🏥 فاتورة العنايات":
         echo_fee_parts = []
         rad_items = []
         proc_items = []
+        visit_items = []
         labs_group = {}
 
         for item in st.session_state.get('care_service_cart', []):
@@ -1196,6 +1197,7 @@ elif current_page == "🏥 فاتورة العنايات":
                 g['total'] += line_total
             elif is_visit:
                 visits_total += line_total
+                visit_items.append(f"{item['name']} ×{item['qty']}")
             elif is_other_rad:
                 other_rad_total += line_total
                 rad_items.append(f"{item['name']} ×{item['qty']}")
@@ -1224,7 +1226,7 @@ elif current_page == "🏥 فاتورة العنايات":
         if echo_fee_total > 0:
             line_items.append(("رسوم الإيكو", " + ".join(echo_fee_parts), echo_fee_total))
         if visits_total > 0:
-            line_items.append(("المرور / الاستدعاء", "إجمالي المرور والاستدعاءات", visits_total))
+            line_items.append(("المرور / الاستدعاء", "، ".join(visit_items) if visit_items else "إجمالي المرور والاستدعاءات", visits_total))
         if other_rad_total > 0:
             line_items.append(("فحوص الأشعة", "، ".join(rad_items) if rad_items else "إجمالي الأشعة", other_rad_total))
         if proc_total > 0:
