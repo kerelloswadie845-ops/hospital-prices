@@ -1121,8 +1121,10 @@ elif current_page == "🏥 فاتورة العنايات":
                     with cc3:
                         if st.button("🗑️", key=f"{key}_del_{i}"):
                             st.session_state[cart_key].pop(i)
+                            st.rerun()
                 if st.button("🧹 مسح الكل", key=f"{key}_clear"):
                     st.session_state[cart_key] = []
+                    st.rerun()
 
         st.markdown("---")
         discounts = get_all_company_discounts(company_id)
