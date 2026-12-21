@@ -1205,10 +1205,7 @@ elif current_page == "🏥 فاتورة العنايات":
         visits_total = 0.0
         other_rad_total = 0.0
         proc_total = 0.0
-        sono_fee_total = 0.0
-        echo_fee_total = 0.0
-        sono_fee_parts = []
-        echo_fee_parts = []
+        fee_groups = {}  # label -> {total, parts}
         rad_items = []
         proc_items = []
         visit_items = []
@@ -1257,25 +1254,36 @@ elif current_page == "🏥 فاتورة العنايات":
                 g['qty'] += int(item['qty'])
                 g['total'] += line_total
 
-            # رسوم الجهاز تُضاف تلقائياً (بنفس خصم بند الأشعة/الخدمة)
-            if is_sono_doppler:
-                fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
-                if fee_name in fee_by_name:
-                    sono_fee_total += cd(fee_by_name[fee_name] * item['qty'], cat)
-                    sono_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
-            elif is_echo:
+            # رسوم الجهاز تُضاف تلقائياً (بنفس خصم بند الأشعة/الخدمة) - كل نوع في بند مستقل
+            if is_echo:
                 fee_name = "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم"
+                fee_label = "رسوم الإيكو"
                 if fee_name in fee_by_name:
-                    echo_fee_total += cd(fee_by_name[fee_name] * item['qty'], cat)
-                    echo_fee_parts.append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
+                    fg = fee_groups.setdefault(fee_label, {'total': 0.0, 'parts': []})
+                    fg['total'] += cd(fee_by_name[fee_name] * item['qty'], cat)
+                    fg['parts'].append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
+            elif is_sono_doppler:
+                fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
+                if 'دوبلر' in nm:
+                    fee_label = "رسوم الدوبلر"
+                elif ('موجات صوتي' in nm) and ('بطن' in nm or 'حوض' in nm):
+                    fee_label = "رسوم موجات صوتية على البطن والحوض"
+                elif 'سونار' in nm or 'موجات صوتي' in nm:
+                    fee_label = "رسوم الموجات الصوتية"
+                else:
+                    fee_label = "رسوم السونار / الدوبلر"
+                if fee_name in fee_by_name:
+                    fg = fee_groups.setdefault(fee_label, {'total': 0.0, 'parts': []})
+                    fg['total'] += cd(fee_by_name[fee_name] * item['qty'], cat)
+                    fg['parts'].append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
 
         if labs_total > 0:
             labs_note = "، ".join([f"{name} ×{v['qty']} = {v['total']:,.2f}" for name, v in labs_group.items()])
             line_items.append(("فحوص المعمل", labs_note, labs_total))
-        if sono_fee_total > 0:
-            line_items.append(("رسوم السونار / الدوبلر", " + ".join(sono_fee_parts), sono_fee_total))
-        if echo_fee_total > 0:
-            line_items.append(("رسوم الإيكو", " + ".join(echo_fee_parts), echo_fee_total))
+        # رسوم الأجهزة (كل نوع في بند منفصل)
+        for fee_label, fg in fee_groups.items():
+            if fg['total'] > 0:
+                line_items.append((fee_label, " + ".join(fg['parts']), fg['total']))
         if visits_total > 0:
             visit_note = "، ".join([f"{name} ×{v['qty']} = {v['total']:,.2f}" for name, v in visit_group.items()])
             line_items.append(("المرور / الاستدعاء", visit_note if visit_note else "إجمالي المرور والاستدعاءات", visits_total))
