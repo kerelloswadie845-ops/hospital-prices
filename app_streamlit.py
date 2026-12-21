@@ -1113,6 +1113,20 @@ elif current_page == "🏥 فاتورة العنايات":
                             })
                         st.rerun()
             if st.session_state[cart_key]:
+                # دمج أي تكرارات موجودة (نفس الخدمة)
+                merged = []
+                seen = {}
+                for item in st.session_state[cart_key]:
+                    k = item.get('id')
+                    if k in seen:
+                        seen[k]['qty'] = int(seen[k].get('qty', 0)) + int(item.get('qty', 0))
+                    else:
+                        copy = dict(item)
+                        seen[k] = copy
+                        merged.append(copy)
+                if len(merged) != len(st.session_state[cart_key]):
+                    st.session_state[cart_key] = merged
+                    st.rerun()
                 for i, item in enumerate(st.session_state[cart_key]):
                     unit_price = price_map.get(item['id'], item.get('price', 0)) if price_map is not None else item.get('price', 0)
                     gross = unit_price * item['qty']
