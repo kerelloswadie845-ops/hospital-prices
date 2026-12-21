@@ -1174,6 +1174,9 @@ elif current_page == "🏥 فاتورة العنايات":
         proc_items = []
         visit_items = []
         labs_group = {}
+        proc_group = {}
+        rad_group = {}
+        visit_group = {}
 
         for item in st.session_state.get('care_service_cart', []):
             nm = normalize_service_name(item['name'])
@@ -1197,14 +1200,23 @@ elif current_page == "🏥 فاتورة العنايات":
                 g['total'] += line_total
             elif is_visit:
                 visits_total += line_total
-                visit_items.append(f"{item['name']} ×{item['qty']}")
+                k = item['name']
+                g = visit_group.setdefault(k, {'qty': 0, 'total': 0.0})
+                g['qty'] += int(item['qty'])
+                g['total'] += line_total
             elif is_other_rad:
                 other_rad_total += line_total
-                rad_items.append(f"{item['name']} ×{item['qty']}")
+                k = item['name']
+                g = rad_group.setdefault(k, {'qty': 0, 'total': 0.0})
+                g['qty'] += int(item['qty'])
+                g['total'] += line_total
             else:
                 # السونار/الدوبلر/الإيكو والخدمات الأخرى ضمن الإجراءات (الرسوم تظل منفصلة)
                 proc_total += line_total
-                proc_items.append(f"{item['name']} ×{item['qty']}")
+                k = item['name']
+                g = proc_group.setdefault(k, {'qty': 0, 'total': 0.0})
+                g['qty'] += int(item['qty'])
+                g['total'] += line_total
 
             # رسوم الجهاز تُضاف تلقائياً (بنفس خصم بند الأشعة/الخدمة)
             if is_sono_doppler:
@@ -1226,11 +1238,14 @@ elif current_page == "🏥 فاتورة العنايات":
         if echo_fee_total > 0:
             line_items.append(("رسوم الإيكو", " + ".join(echo_fee_parts), echo_fee_total))
         if visits_total > 0:
-            line_items.append(("المرور / الاستدعاء", "، ".join(visit_items) if visit_items else "إجمالي المرور والاستدعاءات", visits_total))
+            visit_note = "، ".join([f"{name} ×{v['qty']} = {v['total']:,.2f}" for name, v in visit_group.items()])
+            line_items.append(("المرور / الاستدعاء", visit_note if visit_note else "إجمالي المرور والاستدعاءات", visits_total))
         if other_rad_total > 0:
-            line_items.append(("فحوص الأشعة", "، ".join(rad_items) if rad_items else "إجمالي الأشعة", other_rad_total))
+            rad_note = "، ".join([f"{name} ×{v['qty']} = {v['total']:,.2f}" for name, v in rad_group.items()])
+            line_items.append(("فحوص الأشعة", rad_note if rad_note else "إجمالي الأشعة", other_rad_total))
         if proc_total > 0:
-            line_items.append(("الإجراءات", "، ".join(proc_items) if proc_items else "إجمالي الإجراءات والخدمات", proc_total))
+            proc_note = "، ".join([f"{name} ×{v['qty']} = {v['total']:,.2f}" for name, v in proc_group.items()])
+            line_items.append(("الإجراءات", proc_note if proc_note else "إجمالي الإجراءات والخدمات", proc_total))
 
         if supplies > 0: line_items.append(("مستلزمات طبية", "", supplies))
 
