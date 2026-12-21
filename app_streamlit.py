@@ -1101,24 +1101,37 @@ elif current_page == "🏥 فاتورة العنايات":
                 if st.button("➕ إضافة", key=f"{key}_add"):
                     o = labels.get(chosen)
                     if o:
-                        st.session_state[cart_key].append({
-                            'id': o[0], 'name': o[1], 'price': o[2], 'qty': int(qty),
-                            'cat': o[3] if len(o) > 3 else None
-                        })
+                        existing = next((x for x in st.session_state[cart_key] if x.get('id') == o[0]), None)
+                        if existing:
+                            existing['qty'] = int(existing.get('qty', 0)) + int(qty)
+                            existing['price'] = o[2]
+                            existing['cat'] = o[3] if len(o) > 3 else None
+                        else:
+                            st.session_state[cart_key].append({
+                                'id': o[0], 'name': o[1], 'price': o[2], 'qty': int(qty),
+                                'cat': o[3] if len(o) > 3 else None
+                            })
+                        st.rerun()
             if st.session_state[cart_key]:
                 for i, item in enumerate(st.session_state[cart_key]):
                     unit_price = price_map.get(item['id'], item.get('price', 0)) if price_map is not None else item.get('price', 0)
                     gross = unit_price * item['qty']
                     net = discount_fn(gross, item.get('cat')) if discount_fn else gross
-                    cc1, cc2, cc3 = st.columns([3, 1, 1])
+                    cc1, cc2, cc3, cc4 = st.columns([3, 1, 1, 0.6])
                     with cc1:
-                        st.write(f"**{item['name']}** — {unit_price:,.0f} ج.م × العدد {item['qty']}")
+                        st.write(f"**{item['name']}** — {unit_price:,.0f} ج.م")
                         if abs(gross - net) > 0.005:
                             st.caption(f"قبل الخصم: {gross:,.2f} ج.م — بعد الخصم: {net:,.2f} ج.م")
                         else:
                             st.caption("بدون خصم")
-                    with cc2: st.write(f"{net:,.2f} ج.م")
-                    with cc3:
+                    with cc2:
+                        new_qty = st.number_input("العدد", min_value=1, value=int(item.get('qty', 1)), step=1,
+                                                  key=f"{key}_qty_{item.get('id')}_{i}", label_visibility="collapsed")
+                        if int(new_qty) != int(item.get('qty', 1)):
+                            st.session_state[cart_key][i]['qty'] = int(new_qty)
+                            st.rerun()
+                    with cc3: st.write(f"{net:,.2f} ج.م")
+                    with cc4:
                         if st.button("🗑️", key=f"{key}_del_{i}"):
                             st.session_state[cart_key].pop(i)
                             st.rerun()
