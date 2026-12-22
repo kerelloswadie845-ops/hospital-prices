@@ -983,6 +983,18 @@ elif current_page == "🏥 فاتورة العنايات":
     if companies_df.empty:
         st.warning("⚠️ لا توجد شركات مسجلة.")
     else:
+        # تطبيق تحميل معلق قبل إنشاء الودجتس (لتجنب خطأ تعديل session_state بعد إنشاء الودجت)
+        pending = st.session_state.pop('_careinv_pending_load', None)
+        if pending:
+            p = pending.get('payload', {})
+            st.session_state['careinv_draft_name'] = pending.get('name', '')
+            if pending.get('company_name') and pending['company_name'] in companies_df['name'].tolist():
+                st.session_state['careinv_company'] = pending['company_name']
+            st.session_state['care_stays'] = p.get('care_stays', [])
+            st.session_state['care_service_cart'] = p.get('care_service_cart', [])
+            st.session_state['careinv_supplies'] = float(p.get('supplies', 0) or 0)
+            st.session_state['careinv_meds'] = float(p.get('meds', 0) or 0)
+
         # ===== حفظ / تحميل مسودة الفاتورة =====
         drafts = list_care_invoice_drafts()
         draft_names = [d[0] for d in drafts]
@@ -999,15 +1011,11 @@ elif current_page == "🏥 فاتورة العنايات":
         if load_clicked and load_name and load_name != "— اختر —":
             loaded = load_care_invoice_draft(load_name)
             if loaded:
-                p = loaded['payload']
-                st.session_state['careinv_draft_name'] = load_name
-                if loaded.get('company_name') and loaded['company_name'] in companies_df['name'].tolist():
-                    st.session_state['careinv_company'] = loaded['company_name']
-                st.session_state['care_stays'] = p.get('care_stays', [])
-                st.session_state['care_service_cart'] = p.get('care_service_cart', [])
-                st.session_state['careinv_supplies'] = float(p.get('supplies', 0) or 0)
-                st.session_state['careinv_meds'] = float(p.get('meds', 0) or 0)
-                st.session_state['careinv_discount_pct'] = float(p.get('discount_pct', 0) or 0)
+                st.session_state['_careinv_pending_load'] = {
+                    'name': load_name,
+                    'company_name': loaded.get('company_name'),
+                    'payload': loaded.get('payload', {}),
+                }
                 flash_success(f"✅ تم تحميل الفاتورة: {load_name}")
                 st.rerun()
             else:
