@@ -998,6 +998,7 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
             st.session_state['careinv_plates_val'] = float(p.get('plates_value', 0) or 0)
             st.session_state['careinv_scope_val'] = float(p.get('scope_value', 0) or 0)
             st.session_state['careinv_extra_items'] = p.get('extra_items', [])
+            st.session_state['careinv_surgeries'] = p.get('surgeries', [])
 
         # ===== حفظ / تحميل مسودة الفاتورة =====
         drafts = list_care_invoice_drafts()
@@ -1039,6 +1040,7 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
                     'plates_value': float(st.session_state.get('careinv_plates_val', 0) or 0),
                     'scope_value': float(st.session_state.get('careinv_scope_val', 0) or 0),
                     'extra_items': st.session_state.get('careinv_extra_items', []),
+                    'surgeries': st.session_state.get('careinv_surgeries', []),
                 }
                 company_for_save = st.session_state.get('careinv_company', companies_df['name'].tolist()[0])
                 ok, msg = save_care_invoice_draft(draft_name.strip(), company_for_save, payload)
@@ -1094,19 +1096,52 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
             st.caption("لم تُضف فترات بعد — اختر النوع والأيام واضغط «إضافة فترة».")
 
         st.markdown("---")
-        st.markdown("**🔪 عملية جراحية (اختياري):**")
+        st.markdown("**🔪 عمليات جراحية (اختياري - يدعم أكثر من عملية في نفس الجلسة):**")
+        if 'careinv_surgeries' not in st.session_state:
+            st.session_state.careinv_surgeries = []
         surgery_services = get_all_surgery_services()
-        surgery_list = ["لا توجد عملية"]
         surgery_dict = {}
+        surgery_list = []
         for row in surgery_services:
             display_name = f"{row[1]} ({row[2]})"
             surgery_list.append(display_name)
             surgery_dict[display_name] = row
-        selected_surgery = st.selectbox("العملية", surgery_list, key="careinv_surgery")
-        surgery_data = surgery_dict.get(selected_surgery) if selected_surgery != "لا توجد عملية" else None
+        if surgery_list:
+            sc1, sc2 = st.columns([4, 1])
+            with sc1:
+                selected_surgery = st.selectbox("العملية", surgery_list, key="careinv_surgery")
+            with sc2:
+                st.write("")
+                if st.button("➕ إضافة عملية", key="careinv_add_surgery"):
+                    row = surgery_dict[selected_surgery]
+                    st.session_state.careinv_surgeries.append({
+                        'service_id': int(row[0]),
+                        'name': row[1],
+                        'category': row[2],
+                        'surgeon_fee': float(row[3]),
+                        'room_fee': float(row[4]),
+                    })
+                    st.rerun()
+        if st.session_state.careinv_surgeries:
+            for i, s in enumerate(st.session_state.careinv_surgeries):
+                sc1, sc2, sc3 = st.columns([4, 1, 1])
+                with sc1:
+                    st.write(f"**{s['name']}** ({s.get('category','')})")
+                with sc2:
+                    st.caption("الأكبر = 100%، والباقي 50%")
+                with sc3:
+                    if st.button("🗑️", key=f"careinv_del_surg_{i}"):
+                        st.session_state.careinv_surgeries.pop(i)
+                        st.rerun()
+            if st.button("🧹 مسح العمليات", key="careinv_clear_surg"):
+                st.session_state.careinv_surgeries = []
+                st.rerun()
+        else:
+            st.caption("لا توجد عمليات مضافة.")
+
         has_anesthesia = True
         has_assistant = True
-        if surgery_data:
+        if st.session_state.careinv_surgeries:
             ca1, ca2 = st.columns(2)
             with ca1:
                 has_anesthesia = st.checkbox("💉 تفعيل التخدير والتشاور", value=True, key="careinv_anesthesia")
@@ -1257,38 +1292,44 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
             line_items.append(("الإقامة", f"[{sdays:.2f}*{prices[0]:.2f} {sname}]", room))
             line_items.append(("إشراف طبي ورعاية", f"[{sdays:.2f}*{prices[1]:.2f} {sname}]", sup))
             line_items.append(("رعاية تمريضية", f"[{sdays:.2f}*{prices[2]:.2f} {sname}]", nur))
-        # ===== العملية الجراحية (اختياري) =====
+        # ===== العمليات الجراحية (أكبر عملية 100% والباقي 50%) =====
         profit_margin_percent = get_inpatient_setting('profit_margin_percent')
-        if surgery_data:
-            service_id_s = surgery_data[0]
-            conn = get_db_connection(); cur = conn.cursor()
-            cur.execute('SELECT surgery_category_id FROM services WHERE id = %s', (service_id_s,))
-            cat_result = cur.fetchone()
-            cur.close(); conn.close()
-
-            if cat_result and company_id:
-                prices_s = get_company_surgery_category_price(company_id, cat_result[0])
-                surgeon_fee, room_fee = float(prices_s[0]), float(prices_s[1])
-            else:
-                surgeon_fee, room_fee = float(surgery_data[3]), float(surgery_data[4])
-
+        surgeries = st.session_state.get('careinv_surgeries', [])
+        if surgeries:
             anesthesia_percent = get_inpatient_setting('anesthesia_percent')
             assistant_percent = get_inpatient_setting('assistant_percent')
+            # احسب الأتعاب الأساسية لكل عملية حسب أسعار الشركة
+            calc = []
+            for s in surgeries:
+                conn = get_db_connection(); cur = conn.cursor()
+                cur.execute('SELECT surgery_category_id FROM services WHERE id = %s', (s['service_id'],))
+                cat_result = cur.fetchone(); cur.close(); conn.close()
+                if cat_result and company_id:
+                    prices_s = get_company_surgery_category_price(company_id, cat_result[0])
+                    sf, rf = float(prices_s[0]), float(prices_s[1])
+                else:
+                    sf, rf = float(s.get('surgeon_fee', 0)), float(s.get('room_fee', 0))
+                calc.append({'name': s['name'], 'category': s.get('category',''), 'surgeon_fee': sf, 'room_fee': rf})
+            # الأكبر حسب أتعاب الجراح
+            calc.sort(key=lambda x: x['surgeon_fee'], reverse=True)
+            total_surgeon = 0.0
+            total_room = 0.0
+            for idx, s in enumerate(calc):
+                factor = 1.0 if idx == 0 else 0.5
+                sf = s['surgeon_fee'] * factor
+                rf = s['room_fee'] * factor
+                total_surgeon += sf
+                total_room += rf
+                label = " (100%)" if idx == 0 else " (50%)"
+                line_items.append((f"اتعاب جراح - {s['name']}{label}", s.get('category',''), sf * (1 - discounts.get('surgeon', 0) / 100)))
+                line_items.append((f"فتح غرفة عمليات - {s['name']}{label}", "", rf * (1 - discounts.get('room_operation', 0) / 100)))
 
-            anesthesia_fee = surgeon_fee * (anesthesia_percent / 100) if has_anesthesia else 0.0
-            assistant_fee = surgeon_fee * (assistant_percent / 100) if has_assistant else 0.0
-
-            surgeon_fee_d = surgeon_fee * (1 - discounts.get('surgeon', 0) / 100)
-            room_fee_d = room_fee * (1 - discounts.get('room_operation', 0) / 100)
-            anesthesia_fee_d = anesthesia_fee * (1 - discounts.get('anesthesia', 0) / 100)
-            assistant_fee_d = assistant_fee * (1 - discounts.get('assistant', 0) / 100)
-
-            line_items.append(("اتعاب جراح", f"{selected_surgery}", surgeon_fee_d))
+            anesthesia_fee = total_surgeon * (anesthesia_percent / 100) if has_anesthesia else 0.0
+            assistant_fee = total_surgeon * (assistant_percent / 100) if has_assistant else 0.0
             if has_anesthesia:
-                line_items.append(("أجور تخدير", "", anesthesia_fee_d))
+                line_items.append(("أجور تخدير", f"{anesthesia_percent:g}% من إجمالي أتعاب الجراح", anesthesia_fee * (1 - discounts.get('anesthesia', 0) / 100)))
             if has_assistant:
-                line_items.append(("أجر مساعد جراح", "", assistant_fee_d))
-            line_items.append(("فتح غرفة عمليات", "", room_fee_d))
+                line_items.append(("أجر مساعد جراح", f"{assistant_percent:g}% من إجمالي أتعاب الجراح", assistant_fee * (1 - discounts.get('assistant', 0) / 100)))
 
             if has_anesthesia and company_id:
                 consultation = float(get_consultation_price(company_id))
