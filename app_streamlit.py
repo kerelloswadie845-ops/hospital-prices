@@ -1314,15 +1314,19 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
             calc.sort(key=lambda x: x['surgeon_fee'], reverse=True)
             total_surgeon = 0.0
             total_room = 0.0
+            surgeon_details = []
+            room_details = []
             for idx, s in enumerate(calc):
                 factor = 1.0 if idx == 0 else 0.5
                 sf = s['surgeon_fee'] * factor
                 rf = s['room_fee'] * factor
                 total_surgeon += sf
                 total_room += rf
-                label = " (100%)" if idx == 0 else " (50%)"
-                line_items.append((f"اتعاب جراح - {s['name']}{label}", s.get('category',''), sf * (1 - discounts.get('surgeon', 0) / 100)))
-                line_items.append((f"فتح غرفة عمليات - {s['name']}{label}", "", rf * (1 - discounts.get('room_operation', 0) / 100)))
+                label = "100%" if idx == 0 else "50%"
+                surgeon_details.append(f"{s['name']} ({label}) = {sf:,.2f}")
+                room_details.append(f"{s['name']} ({label}) = {rf:,.2f}")
+            line_items.append(("اتعاب جراح", "، ".join(surgeon_details), total_surgeon * (1 - discounts.get('surgeon', 0) / 100)))
+            line_items.append(("فتح غرفة عمليات", "، ".join(room_details), total_room * (1 - discounts.get('room_operation', 0) / 100)))
 
             anesthesia_fee = total_surgeon * (anesthesia_percent / 100) if has_anesthesia else 0.0
             assistant_fee = total_surgeon * (assistant_percent / 100) if has_assistant else 0.0
@@ -1334,12 +1338,11 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
             if has_anesthesia and company_id:
                 consultation = float(get_consultation_price(company_id))
                 if consultation > 0:
-                    for s in calc:
-                        cat_name = str(s.get('category', '') or '')
-                        if 'بسيط' in cat_name:
-                            continue
+                    # مرة واحدة للجلسة إذا وُجدت عملية غير بسيطة
+                    non_simple = [s['name'] for s in calc if 'بسيط' not in str(s.get('category', '') or '')]
+                    if non_simple:
                         consultation_d = consultation * (1 - discounts.get('consultation', 0) / 100)
-                        line_items.append(("تشاور تخدير قبل وبعد العملية", s['name'], consultation_d))
+                        line_items.append(("تشاور تخدير قبل وبعد العملية", "، ".join(non_simple), consultation_d))
 
         # شرائح ومنظار وسي آرم
         if has_plates and plates_value > 0:
