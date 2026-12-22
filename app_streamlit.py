@@ -1334,8 +1334,12 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
             if has_anesthesia and company_id:
                 consultation = float(get_consultation_price(company_id))
                 if consultation > 0:
-                    consultation_d = consultation * (1 - discounts.get('consultation', 0) / 100)
-                    line_items.append(("التشاور", "", consultation_d))
+                    for s in calc:
+                        cat_name = str(s.get('category', '') or '')
+                        if 'بسيط' in cat_name:
+                            continue
+                        consultation_d = consultation * (1 - discounts.get('consultation', 0) / 100)
+                        line_items.append(("تشاور تخدير قبل وبعد العملية", s['name'], consultation_d))
 
         # شرائح ومنظار وسي آرم
         if has_plates and plates_value > 0:
