@@ -530,7 +530,7 @@ st.markdown("---")
 
 # ==================== القائمة الجانبية ====================
 st.sidebar.title("🏥 القائمة")
-public_menu = st.sidebar.radio("📋 اختر العملية", ["🔍 البحث عن سعر", "🏥 القسم الداخلي", "🏥 فاتورة العنايات"])
+public_menu = st.sidebar.radio("📋 اختر العملية", ["🔍 البحث عن سعر", "🧾 فاتورة موحدة (داخلي/عناية/عملية)"])
 st.sidebar.markdown("---")
 
 if st.sidebar.button("⚙️ إدارة المحتوى"):
@@ -975,9 +975,9 @@ elif current_page == "🏥 القسم الداخلي":
 
 
 # ==================== فاتورة العنايات (بنفس طريقة القسم الداخلي) ====================
-elif current_page == "🏥 فاتورة العنايات":
-    st.header("🏥 فاتورة العناية المركزة / المتوسطة")
-    st.caption("نفس طريقة القسم الداخلي للعمليات — من غير تصنيف — والفاتورة تظهر بالشكل المطلوب.")
+elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عملية)":
+    st.header("🧾 فاتورة موحدة (داخلي / عناية / عملية)")
+    st.caption("فاتورة واحدة تجمع الإقامة/العناية + العملية (اختياري) + الخدمات.")
 
     companies_df = get_all_companies()
     if companies_df.empty:
@@ -994,6 +994,10 @@ elif current_page == "🏥 فاتورة العنايات":
             st.session_state['care_service_cart'] = p.get('care_service_cart', [])
             st.session_state['careinv_supplies'] = float(p.get('supplies', 0) or 0)
             st.session_state['careinv_meds'] = float(p.get('meds', 0) or 0)
+            st.session_state['careinv_labs_manual'] = float(p.get('labs_manual', 0) or 0)
+            st.session_state['careinv_plates_val'] = float(p.get('plates_value', 0) or 0)
+            st.session_state['careinv_scope_val'] = float(p.get('scope_value', 0) or 0)
+            st.session_state['careinv_extra_items'] = p.get('extra_items', [])
 
         # ===== حفظ / تحميل مسودة الفاتورة =====
         drafts = list_care_invoice_drafts()
@@ -1031,6 +1035,10 @@ elif current_page == "🏥 فاتورة العنايات":
                     'care_service_cart': st.session_state.get('care_service_cart', []),
                     'supplies': float(st.session_state.get('careinv_supplies', 0) or 0),
                     'meds': float(st.session_state.get('careinv_meds', 0) or 0),
+                    'labs_manual': float(st.session_state.get('careinv_labs_manual', 0) or 0),
+                    'plates_value': float(st.session_state.get('careinv_plates_val', 0) or 0),
+                    'scope_value': float(st.session_state.get('careinv_scope_val', 0) or 0),
+                    'extra_items': st.session_state.get('careinv_extra_items', []),
                 }
                 company_for_save = st.session_state.get('careinv_company', companies_df['name'].tolist()[0])
                 ok, msg = save_care_invoice_draft(draft_name.strip(), company_for_save, payload)
@@ -1085,10 +1093,66 @@ elif current_page == "🏥 فاتورة العنايات":
         else:
             st.caption("لم تُضف فترات بعد — اختر النوع والأيام واضغط «إضافة فترة».")
 
+        st.markdown("---")
+        st.markdown("**🔪 عملية جراحية (اختياري):**")
+        surgery_services = get_all_surgery_services()
+        surgery_list = ["لا توجد عملية"]
+        surgery_dict = {}
+        for row in surgery_services:
+            display_name = f"{row[1]} ({row[2]})"
+            surgery_list.append(display_name)
+            surgery_dict[display_name] = row
+        selected_surgery = st.selectbox("العملية", surgery_list, key="careinv_surgery")
+        surgery_data = surgery_dict.get(selected_surgery) if selected_surgery != "لا توجد عملية" else None
+        has_anesthesia = True
+        has_assistant = True
+        if surgery_data:
+            ca1, ca2 = st.columns(2)
+            with ca1:
+                has_anesthesia = st.checkbox("💉 تفعيل التخدير والتشاور", value=True, key="careinv_anesthesia")
+            with ca2:
+                has_assistant = st.checkbox("🩺 تفعيل مساعد الجراح", value=True, key="careinv_assistant")
+
         st.markdown("**📦 مستلزمات وأدوية:**")
-        c1, c2 = st.columns(2)
+        c1, c2, c3 = st.columns(3)
         with c1: supplies = st.number_input("📦 مستلزمات طبية", min_value=0.0, value=0.0, step=10.0, key="careinv_supplies")
         with c2: meds = st.number_input("💊 الأدوية", min_value=0.0, value=0.0, step=10.0, key="careinv_meds")
+        with c3: labs_manual = st.number_input("🧪 تحاليل (قيمة يدوية)", min_value=0.0, value=0.0, step=10.0, key="careinv_labs_manual")
+
+        st.markdown("**🔧 خدمات إضافية (للعمليات):**")
+        ex1, ex2, ex3 = st.columns(3)
+        with ex1: has_plates = st.checkbox("🔩 شرائح ومسامير", key="careinv_has_plates")
+        with ex2: has_scope = st.checkbox("🔬 منظار", key="careinv_has_scope")
+        with ex3: has_c_arm = st.checkbox("🩻 جهاز السي آرم", key="careinv_has_carm")
+        plates_value = scope_value = 0.0
+        c_arm_device_count = c_arm_images_count = c_arm_tech_count = 0
+        if has_plates:
+            plates_value = st.number_input("💰 قيمة الشرائح والمسامير", min_value=0.0, value=0.0, step=1.0, format="%.2f", key="careinv_plates_val")
+        if has_scope:
+            scope_value = st.number_input("💰 قيمة المنظار", min_value=0.0, value=0.0, step=1.0, format="%.2f", key="careinv_scope_val")
+        if has_c_arm:
+            cc1, cc2, cc3 = st.columns(3)
+            with cc1: c_arm_device_count = st.number_input("عدد الجهاز", min_value=0, value=0, step=1, key="careinv_carm_dev")
+            with cc2: c_arm_images_count = st.number_input("عدد الصور", min_value=0, value=0, step=1, key="careinv_carm_img")
+            with cc3: c_arm_tech_count = st.number_input("عدد الفني", min_value=0, value=0, step=1, key="careinv_carm_tech")
+
+        st.markdown("**➕ بنود إضافية (اسم/سعر):**")
+        if 'careinv_extra_items' not in st.session_state:
+            st.session_state.careinv_extra_items = []
+        if st.button("➕ إضافة بند إضافي", key="careinv_add_extra"):
+            st.session_state.careinv_extra_items.append({'id': str(uuid.uuid4()), 'name': '', 'price': 0.0})
+            st.rerun()
+        for idx, item in enumerate(st.session_state.careinv_extra_items):
+            item_id = item['id']
+            ec1, ec2, ec3 = st.columns([3, 2, 1])
+            with ec1:
+                item['name'] = st.text_input("اسم البند", value=item.get('name',''), key=f"careinv_extra_name_{item_id}", label_visibility="collapsed")
+            with ec2:
+                item['price'] = st.number_input("السعر", min_value=0.0, value=float(item.get('price',0.0)), step=1.0, format="%.2f", key=f"careinv_extra_price_{item_id}", label_visibility="collapsed")
+            with ec3:
+                if st.button("🗑️", key=f"careinv_extra_del_{item_id}"):
+                    st.session_state.careinv_extra_items.pop(idx)
+                    st.rerun()
 
         def render_item_picker(title, key, options, cart_key, discount_fn=None, price_map=None):
             st.markdown(f"**{title}:**")
@@ -1193,6 +1257,75 @@ elif current_page == "🏥 فاتورة العنايات":
             line_items.append(("الإقامة", f"[{sdays:.2f}*{prices[0]:.2f} {sname}]", room))
             line_items.append(("إشراف طبي ورعاية", f"[{sdays:.2f}*{prices[1]:.2f} {sname}]", sup))
             line_items.append(("رعاية تمريضية", f"[{sdays:.2f}*{prices[2]:.2f} {sname}]", nur))
+        # ===== العملية الجراحية (اختياري) =====
+        profit_margin_percent = get_inpatient_setting('profit_margin_percent')
+        if surgery_data:
+            service_id_s = surgery_data[0]
+            conn = get_db_connection(); cur = conn.cursor()
+            cur.execute('SELECT surgery_category_id FROM services WHERE id = %s', (service_id_s,))
+            cat_result = cur.fetchone()
+            cur.close(); conn.close()
+
+            if cat_result and company_id:
+                prices_s = get_company_surgery_category_price(company_id, cat_result[0])
+                surgeon_fee, room_fee = float(prices_s[0]), float(prices_s[1])
+            else:
+                surgeon_fee, room_fee = float(surgery_data[3]), float(surgery_data[4])
+
+            anesthesia_percent = get_inpatient_setting('anesthesia_percent')
+            assistant_percent = get_inpatient_setting('assistant_percent')
+
+            anesthesia_fee = surgeon_fee * (anesthesia_percent / 100) if has_anesthesia else 0.0
+            assistant_fee = surgeon_fee * (assistant_percent / 100) if has_assistant else 0.0
+
+            surgeon_fee_d = surgeon_fee * (1 - discounts.get('surgeon', 0) / 100)
+            room_fee_d = room_fee * (1 - discounts.get('room_operation', 0) / 100)
+            anesthesia_fee_d = anesthesia_fee * (1 - discounts.get('anesthesia', 0) / 100)
+            assistant_fee_d = assistant_fee * (1 - discounts.get('assistant', 0) / 100)
+
+            line_items.append(("اتعاب جراح", f"{selected_surgery}", surgeon_fee_d))
+            if has_anesthesia:
+                line_items.append(("أجور تخدير", "", anesthesia_fee_d))
+            if has_assistant:
+                line_items.append(("أجر مساعد جراح", "", assistant_fee_d))
+            line_items.append(("فتح غرفة عمليات", "", room_fee_d))
+
+            if has_anesthesia and company_id:
+                consultation = float(get_consultation_price(company_id))
+                if consultation > 0:
+                    consultation_d = consultation * (1 - discounts.get('consultation', 0) / 100)
+                    line_items.append(("التشاور", "", consultation_d))
+
+        # شرائح ومنظار وسي آرم
+        if has_plates and plates_value > 0:
+            pv = plates_value * (1 - discounts.get('plates', 0) / 100)
+            line_items.append(("شرائح ومسامير", "", pv))
+            line_items.append((f"هامش ربح {int(profit_margin_percent)}%", "", pv * (profit_margin_percent / 100)))
+
+        if has_scope and scope_value > 0:
+            sv = scope_value * (1 - discounts.get('scope', 0) / 100)
+            line_items.append(("المنظار", "", sv))
+
+        if has_c_arm and company_id:
+            c_arm_dict = {name: float(price) for name, price in get_company_c_arm_prices(company_id)}
+            c_arm_discount = 1 - (discounts.get('c_arm', 0) / 100)
+            if c_arm_device_count > 0:
+                line_items.append(("جهاز السي آرم", f"عدد {c_arm_device_count}", c_arm_device_count * c_arm_dict.get('جهاز السي آرم', 0) * c_arm_discount))
+            if c_arm_images_count > 0:
+                line_items.append(("صور السي آرم", f"عدد {c_arm_images_count}", c_arm_images_count * c_arm_dict.get('صور السي آرم', 0) * c_arm_discount))
+            if c_arm_tech_count > 0:
+                line_items.append(("فني السي آرم", f"عدد {c_arm_tech_count}", c_arm_tech_count * c_arm_dict.get('فني السي آرم', 0) * c_arm_discount))
+
+        # تحاليل يدوية (إضافية)
+        if labs_manual > 0:
+            labs_manual_d = labs_manual * (1 - discounts.get('labs', 0) / 100)
+            line_items.append(("تحاليل (يدوي)", "", labs_manual_d))
+
+        # بنود إضافية
+        for item in st.session_state.get('careinv_extra_items', []):
+            if item.get('name') and float(item.get('price', 0)) > 0:
+                line_items.append((item['name'], "بند إضافي", float(item['price'])))
+
         fee_services = get_priced_services(company_id, [2], ['رسوم نقل جهاز', 'رسوم عمل الموجات'])
         fee_by_name = {s[1]: s[2] for s in fee_services}
         # fallback: لو الرسوم مش مسعّرة للشركة، استخدم أي سعر متاح
@@ -1337,7 +1470,7 @@ elif current_page == "🏥 فاتورة العنايات":
         invoice_html = css + f"""
         <div class="inv">
           <h2>مستشفى عبد الله عيسى التخصصي</h2>
-          <div class="sub">فاتورة عناية — {stays_label}</div>
+          <div class="sub">فاتورة موحدة — {stays_label}</div>
           <div class="meta">
             <div><b>إجمالي الأيام:</b> {total_days:g}</div>
             <div><b>الجهة المتعاقدة:</b> {company_name}</div>
