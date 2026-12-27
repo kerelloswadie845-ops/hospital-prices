@@ -661,7 +661,7 @@ if current_page == "🔍 البحث عن سعر":
             with col2:
                 service_name = st.selectbox("🔍 الخدمة", services_df['name'].tolist())
             with col3:
-                quantity = st.number_input("🔢 الكمية", min_value=1, value=1, step=1)
+                quantity = st.number_input("🔢 الكمية", min_value=0.1, value=1.0, step=0.5, format="%.2f")
             with col4:
                 patient_percent = st.number_input("🧑‍⚕️ نسبة المريض (%)", min_value=0.0, max_value=100.0, value=0.0, step=0.5)
 
@@ -1202,7 +1202,7 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
             with c1:
                 chosen = st.selectbox("البند", list(labels), key=f"{key}_sel")
             with c2:
-                qty = st.number_input("العدد", min_value=1, value=1, step=1, key=f"{key}_qty")
+                qty = st.number_input("العدد", min_value=0.1, value=1.0, step=0.5, format="%.2f", key=f"{key}_qty")
             with c3:
                 st.write("")
                 if st.button("➕ إضافة", key=f"{key}_add"):
@@ -1210,12 +1210,12 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
                     if o:
                         existing = next((x for x in st.session_state[cart_key] if x.get('id') == o[0]), None)
                         if existing:
-                            existing['qty'] = int(existing.get('qty', 0)) + int(qty)
+                            existing['qty'] = float(existing.get('qty', 0)) + float(qty)
                             existing['price'] = o[2]
                             existing['cat'] = o[3] if len(o) > 3 else None
                         else:
                             st.session_state[cart_key].append({
-                                'id': o[0], 'name': o[1], 'price': o[2], 'qty': int(qty),
+                                'id': o[0], 'name': o[1], 'price': o[2], 'qty': float(qty),
                                 'cat': o[3] if len(o) > 3 else None
                             })
                         st.rerun()
@@ -1226,7 +1226,7 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
                 for item in st.session_state[cart_key]:
                     k = item.get('id')
                     if k in seen:
-                        seen[k]['qty'] = int(seen[k].get('qty', 0)) + int(item.get('qty', 0))
+                        seen[k]['qty'] = float(seen[k].get('qty', 0)) + float(item.get('qty', 0))
                     else:
                         copy = dict(item)
                         seen[k] = copy
@@ -1246,10 +1246,10 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
                         else:
                             st.caption("بدون خصم")
                     with cc2:
-                        new_qty = st.number_input("العدد", min_value=1, value=int(item.get('qty', 1)), step=1,
+                        new_qty = st.number_input("العدد", min_value=0.1, value=float(item.get('qty', 1)), step=0.5, format="%.2f",
                                                   key=f"{key}_qty_{item.get('id')}_{i}", label_visibility="collapsed")
-                        if int(new_qty) != int(item.get('qty', 1)):
-                            st.session_state[cart_key][i]['qty'] = int(new_qty)
+                        if float(new_qty) != float(item.get('qty', 1)):
+                            st.session_state[cart_key][i]['qty'] = float(new_qty)
                             st.rerun()
                     with cc3: st.write(f"{net:,.2f} ج.م")
                     with cc4:
@@ -1426,26 +1426,26 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
                 labs_total += line_total
                 k = item['name']
                 g = labs_group.setdefault(k, {'qty': 0, 'total': 0.0})
-                g['qty'] += item['qty']
+                g['qty'] += float(item.get('qty', 0))
                 g['total'] += line_total
             elif is_visit:
                 visits_total += line_total
                 k = item['name']
                 g = visit_group.setdefault(k, {'qty': 0, 'total': 0.0})
-                g['qty'] += int(item['qty'])
+                g['qty'] += float(item['qty'])
                 g['total'] += line_total
             elif is_other_rad:
                 other_rad_total += line_total
                 k = item['name']
                 g = rad_group.setdefault(k, {'qty': 0, 'total': 0.0})
-                g['qty'] += int(item['qty'])
+                g['qty'] += float(item['qty'])
                 g['total'] += line_total
             else:
                 # السونار/الدوبلر/الإيكو والخدمات الأخرى ضمن الإجراءات (الرسوم تظل منفصلة)
                 proc_total += line_total
                 k = item['name']
                 g = proc_group.setdefault(k, {'qty': 0, 'total': 0.0})
-                g['qty'] += int(item['qty'])
+                g['qty'] += float(item['qty'])
                 g['total'] += line_total
 
             # رسوم الجهاز تُضاف تلقائياً (بنفس خصم بند الأشعة/الخدمة) - كل نوع في بند مستقل
