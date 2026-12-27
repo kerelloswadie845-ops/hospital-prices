@@ -1377,15 +1377,20 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
         fee_services = get_priced_services(company_id, [2], ['رسوم نقل جهاز', 'رسوم عمل الموجات'])
         fee_by_name = {s[1]: s[2] for s in fee_services}
         # fallback: لو الرسوم مش مسعّرة للشركة، استخدم أي سعر متاح
-        if "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية" not in fee_by_name or "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم" not in fee_by_name:
+        needed_fees = [
+            "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية",
+            "رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم",
+        ]
+        if any(n not in fee_by_name for n in needed_fees):
             conn = get_db_connection(); cur = conn.cursor()
             cur.execute("""SELECT s.name, bp.price FROM services s JOIN base_prices bp ON bp.service_id=s.id
-                           WHERE s.name IN ('رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية',
-                                            'رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم')
-                           AND bp.price > 0 ORDER BY bp.company_id DESC""")
+                           WHERE s.name = ANY(%s) AND bp.price > 0 ORDER BY bp.company_id DESC""", (needed_fees,))
             for nm_fee, pr_fee in cur.fetchall():
                 fee_by_name.setdefault(nm_fee, float(pr_fee))
             cur.close(); conn.close()
+        # ضمان وجود أسعار افتراضية
+        fee_by_name.setdefault("رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية", 350.0)
+        fee_by_name.setdefault("رسوم عمل الموجات الصوتية على القلب (ايكو) بالقسم", 250.0)
 
         # تجميع بنود الفاتورة
         labs_total = 0.0
@@ -1457,8 +1462,10 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
                     fee_label = "رسوم الدوبلر"
                 elif ('موجات صوتي' in nm) and ('بطن' in nm or 'حوض' in nm):
                     fee_label = "رسوم موجات صوتية على البطن والحوض"
-                elif 'سونار' in nm or 'موجات صوتي' in nm:
+                elif 'موجات صوتي' in nm:
                     fee_label = "رسوم الموجات الصوتية"
+                elif 'سونار' in nm:
+                    fee_label = "رسوم السونار"
                 else:
                     fee_label = "رسوم السونار / الدوبلر"
                 if fee_name in fee_by_name:
