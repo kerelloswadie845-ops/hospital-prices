@@ -1457,21 +1457,24 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
                     fg['total'] += cd(fee_by_name[fee_name] * item['qty'], cat)
                     fg['parts'].append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
             elif is_sono_doppler:
-                fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
-                if 'دوبلر' in nm:
-                    fee_label = "رسوم الدوبلر"
-                elif ('موجات صوتي' in nm) and ('بطن' in nm or 'حوض' in nm):
-                    fee_label = "رسوم موجات صوتية على البطن والحوض"
-                elif 'موجات صوتي' in nm:
-                    fee_label = "رسوم الموجات الصوتية"
-                elif 'سونار' in nm:
-                    fee_label = "رسوم السونار"
-                else:
-                    fee_label = "رسوم السونار / الدوبلر"
-                if fee_name in fee_by_name:
-                    fg = fee_groups.setdefault(fee_label, {'total': 0.0, 'parts': []})
-                    fg['total'] += cd(fee_by_name[fee_name] * item['qty'], cat)
-                    fg['parts'].append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
+                # إجراءات تستخدم السونار كإرشاد (زي تركيب قسطرة) لا يُضاف لها رسوم نقل جهاز
+                sono_fee_exempt = any(k in nm for k in ['قسطرة', 'قسطيره', 'كانيولا', 'كانولا'])
+                if not sono_fee_exempt:
+                    fee_name = "رسوم نقل جهاز الدوبلر / السونار للقسم الداخلي أو العناية"
+                    if 'دوبلر' in nm:
+                        fee_label = "رسوم الدوبلر"
+                    elif ('موجات صوتي' in nm) and ('بطن' in nm or 'حوض' in nm):
+                        fee_label = "رسوم موجات صوتية على البطن والحوض"
+                    elif 'موجات صوتي' in nm:
+                        fee_label = "رسوم الموجات الصوتية"
+                    elif 'سونار' in nm:
+                        fee_label = "رسوم السونار"
+                    else:
+                        fee_label = "رسوم السونار / الدوبلر"
+                    if fee_name in fee_by_name:
+                        fg = fee_groups.setdefault(fee_label, {'total': 0.0, 'parts': []})
+                        fg['total'] += cd(fee_by_name[fee_name] * item['qty'], cat)
+                        fg['parts'].append(f"{item['qty']}×{fee_by_name[fee_name]:,.0f}")
 
         if labs_total > 0:
             labs_note = "، ".join([f"{name} ×{v['qty']} = {v['total']:,.2f}" for name, v in labs_group.items()])
