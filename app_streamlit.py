@@ -1415,8 +1415,8 @@ elif current_page == "🧾 فاتورة موحدة (داخلي/عناية/عمل
             line_total = cd(unit_price * item['qty'], cat)
 
             is_lab = (cat == 10) or ('تحليل' in nm) or ('معمل' in nm)
-            is_echo = any(k in nm for k in ['ايكو', 'إيكو', 'أيكو', 'echo']) or (('موجات صوتي' in nm) and ('قلب' in nm))
-            is_sono_doppler = ('دوبلر' in nm) or ('سونار' in nm) or (('موجات صوتي' in nm) and not is_echo)
+            is_echo = any(k in nm for k in ['ايكو', 'إيكو', 'أيكو', 'echo']) or (('موجات' in nm and 'صوتي' in nm) and ('قلب' in nm))
+            is_sono_doppler = ('دوبلر' in nm) or ('سونار' in nm) or (('موجات' in nm and 'صوتي' in nm) and not is_echo)
             is_visit = ('مرور' in nm) or ('استدعاء' in nm)
             rad_keywords = ['مقطعي', 'اشعه', 'أشعه', 'اشعات', 'أشعات', 'رنين', 'xray', 'x ray', 'صوره شعاع', 'صورة شعاع', 'صورة اشعه', 'صورة أشعة', 'بانوراما', 'ديكسا', 'dexa', 'ماموجرام', 'mammogram']
             # ملحق 5 (cat 6) يدخل الإجراءات؛ ملحق 13/14 (cat 11/12) يدخل فحوص الأشعة
